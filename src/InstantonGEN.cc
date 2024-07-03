@@ -22,7 +22,7 @@
 #include "../include/LHEWriter.h"
 #include "../include/rambo.h"
 #include "../include/linearInterpolation.h"
-#define ARGS 7
+#define ARGS 8
 #define MPW 5.0e-2
 
 using namespace LHAPDF;
@@ -35,26 +35,26 @@ int main(int argc, char* argv[])
     //read arguements and do conversions and checks on them
     if(argc != ARGS+1 && argc != ARGS+2)
     {
-        cout << "InstantonGEN sqrtS minMass maxweight Nevents Nf Filename randomSeed [isWeighted (default 0)]" << endl;
+        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)]" << endl;
         return -99;
     }
 
     float SQRTS = atof(argv[1]);
-    float thr = atof(argv[2]);
-    float MCW = atof(argv[3]);
+    float thr = atof(argv[5]);
+    float MCW = atof(argv[6]);
     if(MCW < 0.0)
     {
         cout << "maxweight must be greater than zero" << endl;
         return -99;
     }
-    int Nevt = atoi(argv[4]);
-    int Nf = atoi(argv[5]);
+    int Nevt = atoi(argv[2]);
+    int Nf = atoi(argv[7]);
     if ( Nf > 6 || Nf < 1){
         cout << "Nf must be between 1 and 6" << endl;
         return -99;
     }
 
-    string ofName = string(argv[6]);
+    string ofName = string(argv[8]);
     bool isweight = false;
     if(argc == ARGS+2) isweight = atoi(argv[8]);
 
@@ -64,7 +64,7 @@ int main(int argc, char* argv[])
 
     int NF = 0;
     TRandom3 rand;
-    int rndmSeed = atoi(argv[7]);
+    int rndmSeed = atoi(argv[3]);
     rand.SetSeed(rndmSeed);
     particleBase *partBase = new particleBase();
     configBuilder confBuild;
