@@ -33,9 +33,9 @@ int main(int argc, char* argv[])
 {
 
     //read arguements and do conversions and checks on them
-    if(argc != ARGS+1 && argc != ARGS+2)
+    if(argc != ARGS+1 && argc != ARGS+2 && argc != ARGS+3)
     {
-        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)]" << endl;
+        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)] [radiationScale (default 1.0)]" << endl;
         return -99;
     }
 
@@ -56,7 +56,11 @@ int main(int argc, char* argv[])
 
     string ofName = string(argv[8]);
     bool isweight = false;
-    if(argc == ARGS+2) isweight = atoi(argv[8]);
+    if(argc >= ARGS+2) isweight = atoi(argv[9]);
+
+    float radiationScale = 1;
+    if(argc == ARGS+3) radiationScale = atof(argv[10]);
+    cout << "scaling q-scale for n-gluons by  " << radiationScale << endl;
 
     //Init structures needed during generatation
     double maxwt = 0;
@@ -264,7 +268,8 @@ int main(int argc, char* argv[])
         partBuf2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBuf2.mass);
 
         //Generate vector of outgoing fermionic configuration
-        vector<particle> confBuf = confBuild.build(iq1,iq2,Q2,rand.GetSeed(),Nf);
+        float gluonQ2 = Q2*radiationScale*radiationScale;
+        vector<particle> confBuf = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf);
 
         //Assign the color lines to the daughters
         int Nline = confBuf.size()-Nf+2;
