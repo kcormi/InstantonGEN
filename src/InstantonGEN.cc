@@ -33,9 +33,9 @@ int main(int argc, char* argv[])
 {
 
     //read arguements and do conversions and checks on them
-    if(argc != ARGS+1 && argc != ARGS+2 && argc != ARGS+3)
+    if(argc != ARGS+1 && argc != ARGS+2 && argc != ARGS+3 && argc != ARGS+4)
     {
-        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)] [radiationScale (default 1.0)]" << endl;
+        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)] [radiationScale (default 1.0)] [NINST (default 1)]" << endl;
         return -99;
     }
 
@@ -62,6 +62,9 @@ int main(int argc, char* argv[])
     if(argc == ARGS+3) radiationScale = atof(argv[10]);
     cout << "scaling q-scale for n-gluons by  " << radiationScale << endl;
 
+    int NINST=1;
+    if(argc == ARGS+4) NINST = atof(argv[11]);
+    cout << "Number of instantons generated per event  " << NINST << endl;
     //Init structures needed during generatation
     double maxwt = 0;
     double maxMCtot = 0.0;
@@ -204,7 +207,6 @@ int main(int argc, char* argv[])
 
         double x1Tot = 0;
         double x2Tot = 0;
-        int NINST=4;
         int NI = 0;
         vector<particle> confBuf;
         while (NI < NINST){

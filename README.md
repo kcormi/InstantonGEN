@@ -27,5 +27,5 @@ https://www.physi.uni-heidelberg.de/Publications/Dressler_Bachelor.pdf
 ```
 source setup.sh
 make
-./InstantonGEN 13000 10000 123456 1 50 8e8 4 testInstanton 0 
+./InstantonGEN 13000 10000 123456 1 50 8e8 4 testInstanton 0 1 1
 ```
