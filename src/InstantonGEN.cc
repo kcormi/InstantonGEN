@@ -41,6 +41,8 @@ int main(int argc, char* argv[])
 
     float SQRTS = atof(argv[1]);
     float thr = atof(argv[5]);
+    int thr_pow = 6;
+    std::cout << "Applying low mass regulation with threshold and power of " << thr << ", " << thr_pow << std::endl;
     float MCW = atof(argv[6]);
     if(MCW < 0.0)
     {
@@ -244,7 +246,6 @@ int main(int argc, char* argv[])
                         valXSCDF = rand.Uniform(CDFThr,1);
                         valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
                         // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
-                        int thr_pow = 6;
                         double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
                         double drawToAccept = rand.Uniform(0,1);
                         keep_M = drawToAccept < acceptBelow;
@@ -454,7 +455,7 @@ int main(int argc, char* argv[])
         lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);
         myT->Fill();
         NF++;
-        if(NF%(Nevt/10) == 0) cout << "Produced Event " << NF << "  pdfN : " << pdfN << endl;
+        if((Nevt >= 10) && (NF%(Nevt/10) == 0)) cout << "Produced Event " << NF << "  pdfN : " << pdfN << endl;
         //cout << "Produced Event " << NF << "  pdfN : " << pdfN << endl;
     }
 
