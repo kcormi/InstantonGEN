@@ -21,7 +21,7 @@ LHEWriter::~LHEWriter()
 {
 }
 
-int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight)
+int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, int idStartSecondCollision)
 {
     //cout << "size check: " << decayK.size() << "\t" << decayPIDs.size() << "\t" << decayColz.size() << endl;
     oF << "<event>" << endl;
@@ -30,7 +30,7 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight)
     {
         oF << "\t" << outParts[i].pid;
 
-        if(i < 2) oF << "\t-1\t";
+        if((i < 2) || (i == idStartSecondCollision) || (i == (idStartSecondCollision + 1)) ) oF << "\t-1\t";
         else oF << "\t1\t";
         oF << outParts[i].m1 << "\t" << outParts[i].m2 << "\t";
 

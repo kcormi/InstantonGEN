@@ -205,220 +205,234 @@ int main(int argc, char* argv[])
         daughtersE.clear();
         daughtersID.clear();
 
-        double x1Tot = 0;
-        double x2Tot = 0;
-        int NI = 0;
-        vector<particle> confBuf;
-        while (NI < NINST/2.0){
-            Q2 = 0.0;
-            double mcP = 1.1;
-            bool mcPass = false;
-            //Collide protons
-            double valXSCDF;
-            double x1x2;
-            double valInstMass;
-            double valx1CDF;
-            while(!mcPass)
-            {
-                bool keep_M = false;
-                while (!keep_M)
-                {
-                    //Choose x1 and x2 in proper range
-                    //cout<<"CDFThr: "<<CDFThr<<endl;
-                    //Importance sampling of the instanton mass according to parton level XS.
-                    valXSCDF = rand.Uniform(CDFThr,1);
-                    valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
-                    // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
-                    int thr_pow = 6;
-                    double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
-                    double drawToAccept = rand.Uniform(0,1);
-                    keep_M = drawToAccept < acceptBelow;
-                }
-                Q2 = valInstMass * valInstMass;
-                x1x2 = Q2 / (SQRTS * SQRTS);
-                //cout<<"x1x2: "<<x1x2<<endl;
-                //After getting x1x2 from the instanton mass
-                //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
-                valx1CDF = rand.Uniform(0,1);
-                x1 = TMath::Power(x1x2, 1 - valx1CDF);
-                //cout<<"x1: "<<x1<<endl;
-                x2 = x1x2 / x1; 
-                mcP = MCW*rand.Uniform();
-                double mcTot = 0.0;
-                for(int i1 = 21; i1 < 22; i1++)
-                {
-                    if(i1 == 0) continue;
-                    iq1 = i1;
-                    double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
-                    for(int i2 = 21; i2 < 22; i2++)
-                    {
-                        if(i2 == 0) continue;
-                        iq2 = i2;
-                        //double x2p = pdf->parton(iq2,x2,SQRTS);
-                        double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
-                        //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
-                        mcTot += x1p*x2p;
-                        if(mcTot > mcP) {mcPass = true; break;}
-                    }
-                    if(mcPass) break;
-                }
-
-                //Weight the sample by pdf values of gluons at x1, x2
-                if(isweight){
-                    weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
-                    mcPass = true;
-                }
-                //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
-                //-> hit-or-miss sampling according to the parton distribution function.
-                pdfN++;
-                x1_h->Fill(x1);
-                x1Tot = x1Tot + x1;
-                x2Tot = x2Tot + x2;
-                mcTot_h->Fill(mcTot);
-                if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
-            }
-
-
-            //Build incoming particles, instanton, and prepare to decay
-            particle partBufThisInst1 = partBase->getParticle(iq1);
-            if(iq1 != partBufThisInst1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBufThisInst1.pid << endl;
-            partBufThisInst1.p4v.SetXYZM(0.0,0.0,x1*SQRTS/2.0,partBufThisInst1.mass);
-            particle partBufThisInst2 = partBase->getParticle(iq2);
-            partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
-
-            //Generate vector of outgoing fermionic configuration
-            float gluonQ2 = Q2*radiationScale*radiationScale;
-            vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf);
-
-
-            vector<particle> inPartsThisInst;
-
-            inPartsThisInst.push_back(partBufThisInst1);
-            inPartsThisInst.push_back(partBufThisInst2);
-
-            //Build the mother particle from incoming partons
-            particle mother;
-            mother.p4v = inPartsThisInst[0].p4v + inPartsThisInst[1].p4v;
-            mother.mass = mother.p4v.M();
-            vector<double> masses;
-            for(int i = 0; i < confBufThisInst.size(); i++)
-            {
-                masses.push_back(confBufThisInst[i].mass);
-            }
-            u1.SetXYZM(0.0,0.0,x1*SQRTS/2.0,inPartsThisInst[0].mass);
-            u2.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,inPartsThisInst[1].mass);
-            mom = u1 + u2;
-            momM = mom.M();
-            pz = mom.Pz();
-            rapidity = mom.Rapidity();
-            nd = confBufThisInst.size();
-
-            //"Decay" mother to the generated configuration
-            Rambo ramboGeneral(confBufThisInst.size(),mom,masses,rand.GetSeed());
-            ramboGeneral.Generate();
-
-            //Extract Decay 4-vectors
-            for(int ii = 0; ii < confBufThisInst.size(); ii++)
-            {
-                //TLorentzVector prod = *gen.GetDecay(ii);
-                TLorentzVector prod = *ramboGeneral.GetDecay(ii);
-                confBufThisInst[ii].p4v = prod;
-                confBufThisInst[ii].m1 = 1;
-                confBufThisInst[ii].m2 = 2;
-                int kinI = confBufThisInst[ii].pid + 6;
-                if(fabs(confBufThisInst[ii].pid) < 7) 
-                {
-                    pt_hv[kinI].Fill(confBufThisInst[ii].p4v.Pt());
-                    eta_hv[kinI].Fill(confBufThisInst[ii].p4v.Eta());
-                    phi_hv[kinI].Fill(confBufThisInst[ii].p4v.Phi());
-                }
-                outID_h->Fill(confBufThisInst[ii].pid);
-            }
-            for (int i=0; i<confBufThisInst.size(); i++)
-                    confBuf.push_back(confBufThisInst[i]);
-        NI++;
-        }
-
-        //Build incoming particles, instanton, and prepare to decay
-        particle partBuf1 = partBase->getParticle(iq1);
-        if(iq1 != partBuf1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBuf1.pid << endl;
-        partBuf1.p4v.SetXYZM(0.0,0.0,x1Tot*SQRTS/2.0,partBuf1.mass);
-        particle partBuf2 = partBase->getParticle(iq2);
-        partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
-
-        //Assign the color lines to the daughters
-        int Nline = confBuf.size()-NINST*Nf+2;
-
-        bool color_assigned = false;
-        do{
-            vector<int> ipcolor;
-            vector<int> ipanticolor;
-            ipcolor.push_back(-1);
-            ipcolor.push_back(-2);
-            ipanticolor.push_back(-1);
-            ipanticolor.push_back(-2);
-            for(int i = 0; i < confBuf.size(); i++){
-                if((confBuf[i].pid > 0)&&(confBuf[i].pid < 7)) ipcolor.push_back(i);
-                else if ((confBuf[i].pid < 0)&&(confBuf[i].pid > -7)) ipanticolor.push_back(i);
-                else if (confBuf[i].pid == 21){
-                    ipcolor.push_back(i);
-                ipanticolor.push_back(i);
-                }
-            }
-            int iline = 501;
-            for(int i = 0; i < Nline; i++){
-                int ipc = rand.Integer(ipcolor.size());
-                int ipac;
-                do{
-                  ipac = rand.Integer(ipanticolor.size());
-                  if(ipanticolor.size() == 1){
-                      if(ipanticolor[ipac]==ipcolor[ipc])  break;
-                      else color_assigned = true;
-                  }
-                }
-                while(ipanticolor[ipac]==ipcolor[ipc]);
-                if(ipcolor[ipc] < 0){
-                    if( ipcolor[ipc] == -1 ) partBuf1.color[1] = iline;
-                    else partBuf2.color[1] = iline;
-                }
-                else{
-                    confBuf[ipcolor[ipc]].color[0] = iline;
-                }
-                if(ipanticolor[ipac] < 0){
-                    if( ipanticolor[ipac] == -1 ) partBuf1.color[0] = iline;
-                    else partBuf2.color[0] = iline;
-                }
-                else{
-                    confBuf[ipanticolor[ipac]].color[1] = iline;
-                }
-                ipcolor.erase(ipcolor.begin()+ipc);
-                ipanticolor.erase(ipanticolor.begin()+ipac);
-                iline++;
-            }
-        }
-        while(!color_assigned);
-
-        vector<particle> inParts;
-
-        inParts.push_back(partBuf1);
-        inParts.push_back(partBuf2);
-
         vector<particle> fileParts;
-        fileParts.push_back(inParts[0]);
-        fileParts.push_back(inParts[1]);
-        st = 0;
+        int partIdStartSecondLoop = -1;
+        int iline = 501;
 
-        for(int i = 0; i < confBuf.size(); i++)
+        double Q2MAX = 0.0;
+        int NI = 0;
+        int LOOPS = 0;
+        int MAXLOOPS = std::min(NINST,2);
+        while( LOOPS < MAXLOOPS)
         {
-            daughtersPt.push_back(confBuf[i].p4v.Pt());
-            daughtersEta.push_back(confBuf[i].p4v.Eta());
-            daughtersPhi.push_back(confBuf[i].p4v.Phi());
-            daughtersE.push_back(confBuf[i].p4v.E());
-            daughtersID.push_back(confBuf[i].pid);
-            fileParts.push_back(confBuf[i]);
-            st += confBuf[i].p4v.Pt();
-        }
+            if(LOOPS == 1)
+            {
+                partIdStartSecondLoop = fileParts.size();
+            }
+            double x1Tot = 0;
+            double x2Tot = 0;
+            vector<particle> confBuf;
+            int NI_THIS = 0;
+            while ((NI_THIS < NINST/MAXLOOPS) && (NI < NINST))
+            {
+                Q2 = 0.0;
+                double mcP = 1.1;
+                bool mcPass = false;
+                //Collide protons
+                double valXSCDF;
+                double x1x2;
+                double valInstMass;
+                double valx1CDF;
+                while(!mcPass)
+                {
+                    bool keep_M = false;
+                    while (!keep_M)
+                    {
+                        //Choose x1 and x2 in proper range
+                        //cout<<"CDFThr: "<<CDFThr<<endl;
+                        //Importance sampling of the instanton mass according to parton level XS.
+                        valXSCDF = rand.Uniform(CDFThr,1);
+                        valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
+                        // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
+                        int thr_pow = 6;
+                        double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
+                        double drawToAccept = rand.Uniform(0,1);
+                        keep_M = drawToAccept < acceptBelow;
+                    }
+                    Q2 = valInstMass * valInstMass;
+                    x1x2 = Q2 / (SQRTS * SQRTS);
+                    //cout<<"x1x2: "<<x1x2<<endl;
+                    //After getting x1x2 from the instanton mass
+                    //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
+                    valx1CDF = rand.Uniform(0,1);
+                    x1 = TMath::Power(x1x2, 1 - valx1CDF);
+                    //cout<<"x1: "<<x1<<endl;
+                    x2 = x1x2 / x1; 
+                    mcP = MCW*rand.Uniform();
+                    double mcTot = 0.0;
+                    for(int i1 = 21; i1 < 22; i1++)
+                    {
+                        if(i1 == 0) continue;
+                        iq1 = i1;
+                        double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
+                        for(int i2 = 21; i2 < 22; i2++)
+                        {
+                            if(i2 == 0) continue;
+                            iq2 = i2;
+                            //double x2p = pdf->parton(iq2,x2,SQRTS);
+                            double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
+                            //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
+                            mcTot += x1p*x2p;
+                            if(mcTot > mcP) {mcPass = true; break;}
+                        }
+                        if(mcPass) break;
+                    }
 
+                    //Weight the sample by pdf values of gluons at x1, x2
+                    if(isweight){
+                        weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
+                        mcPass = true;
+                    }
+                    //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
+                    //-> hit-or-miss sampling according to the parton distribution function.
+                    pdfN++;
+                    x1_h->Fill(x1);
+                    x1Tot = x1Tot + x1;
+                    x2Tot = x2Tot + x2;
+                    mcTot_h->Fill(mcTot);
+                    if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
+                }
+
+                //Build incoming particles, instanton, and prepare to decay
+                particle partBufThisInst1 = partBase->getParticle(iq1);
+                if(iq1 != partBufThisInst1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBufThisInst1.pid << endl;
+                partBufThisInst1.p4v.SetXYZM(0.0,0.0,x1*SQRTS/2.0,partBufThisInst1.mass);
+                particle partBufThisInst2 = partBase->getParticle(iq2);
+                partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
+
+                //Generate vector of outgoing fermionic configuration
+                Q2MAX = std::max(Q2, Q2MAX);
+                float gluonQ2 = Q2*radiationScale*radiationScale;
+                vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf);
+
+
+                vector<particle> inPartsThisInst;
+
+                inPartsThisInst.push_back(partBufThisInst1);
+                inPartsThisInst.push_back(partBufThisInst2);
+
+                //Build the mother particle from incoming partons
+                particle mother;
+                mother.p4v = inPartsThisInst[0].p4v + inPartsThisInst[1].p4v;
+                mother.mass = mother.p4v.M();
+                vector<double> masses;
+                for(int i = 0; i < confBufThisInst.size(); i++)
+                {
+                    masses.push_back(confBufThisInst[i].mass);
+                }
+                u1.SetXYZM(0.0,0.0,x1*SQRTS/2.0,inPartsThisInst[0].mass);
+                u2.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,inPartsThisInst[1].mass);
+                mom = u1 + u2;
+                momM = mom.M();
+                pz = mom.Pz();
+                rapidity = mom.Rapidity();
+                nd = confBufThisInst.size();
+
+                //"Decay" mother to the generated configuration
+                Rambo ramboGeneral(confBufThisInst.size(),mom,masses,rand.GetSeed());
+                ramboGeneral.Generate();
+
+                //Extract Decay 4-vectors
+                for(int ii = 0; ii < confBufThisInst.size(); ii++)
+                {
+                    //TLorentzVector prod = *gen.GetDecay(ii);
+                    TLorentzVector prod = *ramboGeneral.GetDecay(ii);
+                    confBufThisInst[ii].p4v = prod;
+                    confBufThisInst[ii].m1 = 1;
+                    confBufThisInst[ii].m2 = 2;
+                    int kinI = confBufThisInst[ii].pid + 6;
+                    if(fabs(confBufThisInst[ii].pid) < 7) 
+                    {
+                        pt_hv[kinI].Fill(confBufThisInst[ii].p4v.Pt());
+                        eta_hv[kinI].Fill(confBufThisInst[ii].p4v.Eta());
+                        phi_hv[kinI].Fill(confBufThisInst[ii].p4v.Phi());
+                    }
+                    outID_h->Fill(confBufThisInst[ii].pid);
+                }
+                for (int i=0; i<confBufThisInst.size(); i++)
+                        confBuf.push_back(confBufThisInst[i]);
+            NI++;
+            NI_THIS++;
+            }
+            //Build incoming particles, instanton, and prepare to decay
+            particle partBuf1 = partBase->getParticle(iq1);
+            if(iq1 != partBuf1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBuf1.pid << endl;
+            partBuf1.p4v.SetXYZM(0.0,0.0,x1Tot*SQRTS/2.0,partBuf1.mass);
+            particle partBuf2 = partBase->getParticle(iq2);
+            partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
+
+            //Assign the color lines to the daughters
+            int Nline = confBuf.size()-NI_THIS*Nf+2;
+
+            bool color_assigned = false;
+            do{
+                vector<int> ipcolor;
+                vector<int> ipanticolor;
+                ipcolor.push_back(-1);
+                ipcolor.push_back(-2);
+                ipanticolor.push_back(-1);
+                ipanticolor.push_back(-2);
+                for(int i = 0; i < confBuf.size(); i++){
+                    if((confBuf[i].pid > 0)&&(confBuf[i].pid < 7)) ipcolor.push_back(i);
+                    else if ((confBuf[i].pid < 0)&&(confBuf[i].pid > -7)) ipanticolor.push_back(i);
+                    else if (confBuf[i].pid == 21){
+                        ipcolor.push_back(i);
+                    ipanticolor.push_back(i);
+                    }
+                }
+                for(int i = 0; i < Nline; i++){
+                    int ipc = rand.Integer(ipcolor.size());
+                    int ipac;
+                    do{
+                      ipac = rand.Integer(ipanticolor.size());
+                      if(ipanticolor.size() == 1){
+                          if(ipanticolor[ipac]==ipcolor[ipc])  break;
+                          else color_assigned = true;
+                      }
+                    }
+                    while(ipanticolor[ipac]==ipcolor[ipc]);
+                    if(ipcolor[ipc] < 0){
+                        if( ipcolor[ipc] == -1 ) partBuf1.color[1] = iline;
+                        else partBuf2.color[1] = iline;
+                    }
+                    else{
+                        confBuf[ipcolor[ipc]].color[0] = iline;
+                    }
+                    if(ipanticolor[ipac] < 0){
+                        if( ipanticolor[ipac] == -1 ) partBuf1.color[0] = iline;
+                        else partBuf2.color[0] = iline;
+                    }
+                    else{
+                        confBuf[ipanticolor[ipac]].color[1] = iline;
+                    }
+                    ipcolor.erase(ipcolor.begin()+ipc);
+                    ipanticolor.erase(ipanticolor.begin()+ipac);
+                    iline++;
+                }
+            }
+            while(!color_assigned);
+            vector<particle> inParts;
+
+            inParts.push_back(partBuf1);
+            inParts.push_back(partBuf2);
+
+            fileParts.push_back(inParts[0]);
+            fileParts.push_back(inParts[1]);
+            st = 0;
+
+            for(int i = 0; i < confBuf.size(); i++)
+            {
+                daughtersPt.push_back(confBuf[i].p4v.Pt());
+                daughtersEta.push_back(confBuf[i].p4v.Eta());
+                daughtersPhi.push_back(confBuf[i].p4v.Phi());
+                daughtersE.push_back(confBuf[i].p4v.E());
+                daughtersID.push_back(confBuf[i].pid);
+                fileParts.push_back(confBuf[i]);
+                st += confBuf[i].p4v.Pt();
+            }
+
+        LOOPS++;
+        }
 
 
 
@@ -433,11 +447,11 @@ int main(int argc, char* argv[])
         instantonM_h->Fill(momM);
         instantonPz_h->Fill(pz);
         st_h->Fill(st);
-        nd_h->Fill(confBuf.size());
+        //nd_h->Fill(confBuf.size());
         p1x_h->Fill(x1);
         p1id_h->Fill(iq1);
         rapidity_h->Fill(rapidity);
-        lheF.writeEvent(fileParts,sqrt(Q2), weight);
+        lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);
         myT->Fill();
         NF++;
         if(NF%(Nevt/10) == 0) cout << "Produced Event " << NF << "  pdfN : " << pdfN << endl;

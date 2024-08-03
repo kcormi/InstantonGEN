@@ -16,7 +16,7 @@ class LHEWriter
         LHEWriter(string fName, double sqrtS, bool isweight);
         ~LHEWriter();
 
-        int writeEvent(vector<particle> outParts, double Q, double weight = 1 );
+        int writeEvent(vector<particle> outParts, double Q, double weight = 1, int idStartSecondCollision = 0 );
         int close();
 
 };
