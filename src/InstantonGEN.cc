@@ -208,10 +208,10 @@ int main(int argc, char* argv[])
         daughtersID.clear();
 
         vector<particle> fileParts;
-        int partIdStartSecondLoop = -1;
+        int partIdStartSecondLoop = 0;
         int iline = 501;
 
-        double Q2MAX = 0.0;
+        double Q2MAX = 10.0;
         int NI = 0;
         int LOOPS = 0;
         int MAXLOOPS = std::min(NINST,2);
@@ -302,7 +302,7 @@ int main(int argc, char* argv[])
                 partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
 
                 //Generate vector of outgoing fermionic configuration
-                Q2MAX = std::max(Q2, Q2MAX);
+                Q2MAX = std::min(Q2, Q2MAX);
                 float gluonQ2 = Q2*radiationScale*radiationScale;
                 vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf);
 
@@ -339,8 +339,8 @@ int main(int argc, char* argv[])
                     //TLorentzVector prod = *gen.GetDecay(ii);
                     TLorentzVector prod = *ramboGeneral.GetDecay(ii);
                     confBufThisInst[ii].p4v = prod;
-                    confBufThisInst[ii].m1 = 1;
-                    confBufThisInst[ii].m2 = 2;
+                    confBufThisInst[ii].m1 = 1 + partIdStartSecondLoop;
+                    confBufThisInst[ii].m2 = 2 + partIdStartSecondLoop;
                     int kinI = confBufThisInst[ii].pid + 6;
                     if(fabs(confBufThisInst[ii].pid) < 7) 
                     {
