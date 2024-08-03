@@ -111,7 +111,7 @@ int main(int argc, char* argv[])
     double XSPDF[LEN];
     getPDF(&XSPDF[0], ENERGYPARTON, XS, LEN);
     //Get the value of CDF at the lower boundary of mass and the integrated XS above this threshold.
-    double CDFThr = getInterpoCDF(thr, ENERGYPARTON, CDF, XSPDF, LEN);
+    double CDFThr = getInterpoCDF(ENERGYPARTON[0], ENERGYPARTON, CDF, XSPDF, LEN);
     double XSIntegralThr = XSIntegral[LEN-1] * (1 - CDFThr);
 
 
@@ -209,7 +209,7 @@ int main(int argc, char* argv[])
         double x2Tot = 0;
         int NI = 0;
         vector<particle> confBuf;
-        while (NI < NINST){
+        while (NI < NINST/2.0){
             Q2 = 0.0;
             double mcP = 1.1;
             bool mcPass = false;
@@ -220,11 +220,20 @@ int main(int argc, char* argv[])
             double valx1CDF;
             while(!mcPass)
             {
-                //Choose x1 and x2 in proper range
-                //cout<<"CDFThr: "<<CDFThr<<endl;
-                //Importance sampling of the instanton mass according to parton level XS.
-                valXSCDF = rand.Uniform(CDFThr,1);
-                valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
+                bool keep_M = false;
+                while (!keep_M)
+                {
+                    //Choose x1 and x2 in proper range
+                    //cout<<"CDFThr: "<<CDFThr<<endl;
+                    //Importance sampling of the instanton mass according to parton level XS.
+                    valXSCDF = rand.Uniform(CDFThr,1);
+                    valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
+                    // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
+                    int thr_pow = 6;
+                    double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
+                    double drawToAccept = rand.Uniform(0,1);
+                    keep_M = drawToAccept < acceptBelow;
+                }
                 Q2 = valInstMass * valInstMass;
                 x1x2 = Q2 / (SQRTS * SQRTS);
                 //cout<<"x1x2: "<<x1x2<<endl;
