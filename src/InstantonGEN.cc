@@ -113,7 +113,10 @@ int main(int argc, char* argv[])
     double XSPDF[LEN];
     getPDF(&XSPDF[0], ENERGYPARTON, XS, LEN);
     //Get the value of CDF at the lower boundary of mass and the integrated XS above this threshold.
-    double CDFThr = getInterpoCDF(ENERGYPARTON[0], ENERGYPARTON, CDF, XSPDF, LEN);
+    double lower_bound = Nf <= 3 ? ENERGYPARTON[0] : 5.;
+    lower_bound = Nf <= 4 ? lower_bound : 15.;
+    std::cout << "Absolute kinematic lower bound is [GeV] " << lower_bound << std::endl;
+    double CDFThr = getInterpoCDF(lower_bound, ENERGYPARTON, CDF, XSPDF, LEN);
     double XSIntegralThr = XSIntegral[LEN-1] * (1 - CDFThr);
 
 
