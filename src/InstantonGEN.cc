@@ -288,11 +288,11 @@ int main(int argc, char* argv[])
                     //-> hit-or-miss sampling according to the parton distribution function.
                     pdfN++;
                     x1_h->Fill(x1);
-                    x1Tot = x1Tot + x1;
-                    x2Tot = x2Tot + x2;
                     mcTot_h->Fill(mcTot);
                     if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
                 }
+                x1Tot = x1Tot + x1;
+                x2Tot = x2Tot + x2;
 
                 //Build incoming particles, instanton, and prepare to decay
                 particle partBufThisInst1 = partBase->getParticle(iq1);
