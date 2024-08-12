@@ -77,9 +77,10 @@ configBuilder::~configBuilder()
 
 vector<particle> configBuilder::build(int iQ1, int iQ2, float Q2, int seed, int Nf)
 {
+    //Nf = -1 is used to simulate gg->qq scatter used for some testing
     vector<particle> conf;
-    if( Nf > 6 || Nf < 1){
-        cout<<"Nf = "<< Nf<<", not accepted. Nf choice: 1, 2, 3, 4, 5, 6"<<endl;
+    if( (Nf > 6 || Nf < 1) && ( Nf != -1) ){
+        cout<<"Nf = "<< Nf<<", not accepted. Nf choice: 1, 2, 3, 4, 5, 6, -1"<<endl;
         return conf;
     }
 
@@ -88,8 +89,12 @@ vector<particle> configBuilder::build(int iQ1, int iQ2, float Q2, int seed, int 
         return conf;
     }
 
+    int Nfdraw = Nf;
+    if ( Nf == -1 ){
+        Nfdraw = 1;
+    }
 
-    for(int i = 0; i < Nf; i++){
+    for(int i = 0; i < Nfdraw; i++){
         particle part = parts[i];
         conf.push_back(part);
         part.pid = -part.pid;
@@ -97,10 +102,14 @@ vector<particle> configBuilder::build(int iQ1, int iQ2, float Q2, int seed, int 
         part.color[1] = 1;
         conf.push_back(part);
     }
+
     rand.SetSeed(seed);
-    for(int j = 0; j < sampleNg(Q2,rand); j++){
-        particle part = parts[6];
-        conf.push_back(part);
+
+    if ( Nf != -1 ) {
+        for(int j = 0; j < sampleNg(Q2,rand); j++){
+            particle part = parts[6];
+            conf.push_back(part);
+        }
     }
 
     return conf;

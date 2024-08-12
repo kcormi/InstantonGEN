@@ -42,7 +42,17 @@ int main(int argc, char* argv[])
     float SQRTS = atof(argv[1]);
     float thr = atof(argv[5]);
     int thr_pow = 6;
-    std::cout << "Regulating instanton transition energy cross section with energy [GeV] and power " << thr << ", " << thr_pow << std::endl;
+    bool doRegulated = false;
+    if (doRegulated) {
+        std::cout << "Regulating instanton transition energy cross section with energy [GeV] and power " << thr << ", " << thr_pow << std::endl;
+    } else {
+        std::cout << "Running hard cutoff of instanton lower threshold at [GeV] " << thr << std::endl ;
+    }
+    bool falseScale = false;
+    double scale_val = 4.0;
+    if (falseScale){
+        std::cout << "Using a fake scale of thr divided by " << scale_val << std::endl;
+    }
     float MCW = atof(argv[6]);
     if(MCW < 0.0)
     {
@@ -51,10 +61,11 @@ int main(int argc, char* argv[])
     }
     int Nevt = atoi(argv[2]);
     int Nf = atoi(argv[7]);
-    if ( Nf > 6 || Nf < 1){
-        cout << "Nf must be between 1 and 6" << endl;
+    if ( (Nf > 6 || Nf < 1) && (Nf != -1)){
+        cout << "Nf must be between 1 and 6, or -1" << endl;
         return -99;
     }
+    std::cout << "Using Nf = " << Nf << std::endl;
 
     string ofName = string(argv[8]);
     bool isweight = false;
@@ -113,9 +124,14 @@ int main(int argc, char* argv[])
     double XSPDF[LEN];
     getPDF(&XSPDF[0], ENERGYPARTON, XS, LEN);
     //Get the value of CDF at the lower boundary of mass and the integrated XS above this threshold.
-    double lower_bound = Nf <= 3 ? ENERGYPARTON[0] : 5.;
-    lower_bound = Nf <= 4 ? lower_bound : 15.;
-    std::cout << "Absolute kinematic lower bound is [GeV] " << lower_bound << std::endl;
+    double lower_bound;
+    if (doRegulated) {
+        lower_bound = Nf <= 3 ? ENERGYPARTON[0] : 5.;
+        lower_bound = Nf <= 4 ? lower_bound : 15.;
+        std::cout << "Absolute kinematic lower bound is [GeV] " << lower_bound << std::endl;
+    } else {
+        lower_bound =thr;
+    }
     double CDFThr = getInterpoCDF(lower_bound, ENERGYPARTON, CDF, XSPDF, LEN);
     double XSIntegralThr = XSIntegral[LEN-1] * (1 - CDFThr);
 
@@ -365,7 +381,8 @@ int main(int argc, char* argv[])
             partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
 
             //Assign the color lines to the daughters
-            int Nline = confBuf.size()-NI_THIS*Nf+2;
+            int Nfdraw = Nf > 0 ? Nf : -Nf;
+            int Nline = confBuf.size()-NI_THIS*Nfdraw+2;
 
             bool color_assigned = false;
             do{
@@ -454,6 +471,10 @@ int main(int argc, char* argv[])
         p1x_h->Fill(x1);
         p1id_h->Fill(iq1);
         rapidity_h->Fill(rapidity);
+        if (falseScale)
+        {
+            Q2MAX = Q2MAX*(scale_val*scale_val)/(thr*thr);
+        }
         lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);
         myT->Fill();
         NF++;
