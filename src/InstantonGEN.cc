@@ -67,6 +67,18 @@ int main(int argc, char* argv[])
     }
     std::cout << "Using Nf = " << Nf << std::endl;
 
+    std::string external_scale_file = "scale_values.csv";
+    bool fake_external_scales = true;
+
+    //bool generate_first_mpi = true;
+    //if (generate_first_mpi) {
+    //    std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
+    //    fake_external_scales = true;
+    //}
+    if (fake_external_scales) {
+        std::cout << " Using fake external scales from " << external_scale_file << std::endl;
+    }
+
     string ofName = string(argv[8]);
     bool isweight = false;
     if(argc >= ARGS+2) isweight = atoi(argv[9]);
@@ -77,6 +89,10 @@ int main(int argc, char* argv[])
 
     int NINST=1;
     if(argc == ARGS+4) NINST = atof(argv[11]);
+    //if (generate_first_mpi && (NINST != 1 ) ) {
+    //    cout << " currently multiple instantons are not supported with generating the first MPI" << std::endl;
+    //    return -99;
+    //}
     cout << "Number of instantons generated per event  " << NINST << endl;
     //Init structures needed during generatation
     double maxwt = 0;
@@ -105,6 +121,7 @@ int main(int argc, char* argv[])
     int iq1 = 0;
     int iq2 = 0;
     double Q2 = 0.0;
+    double Q2MAX = 0.0;
     double momM = 0.0;
     double pz = 0.0;
     double rapidity = 0.0;
@@ -157,6 +174,13 @@ int main(int argc, char* argv[])
     //Init parton distribution functions
     const PDF* LHApdf = mkPDF("CT10",0);
     //cout << LHApdf->xfxQ2(2, 0.5, SQRTS*SQRTS) << endl;
+    //
+    std::ifstream pythia_scales(external_scale_file);
+    double py_scale;
+    std::vector<double> scale_vals;
+    while ( pythia_scales >> py_scale ){
+        scale_vals.push_back( py_scale );
+    }
 
     //Initialize histograms for debugging
     TH1D *x1_h = new TH1D("x1_h","x1 inclusive",1000,0.0,1.0);
@@ -213,6 +237,7 @@ int main(int argc, char* argv[])
     myT->Branch("iq1",&iq1); 
     myT->Branch("iq2",&iq2); 
     myT->Branch("Q2",&Q2); 
+    myT->Branch("LHEScale2",&Q2MAX); 
     myT->Branch("momM",&momM); 
 
     int pdfN = 0;
@@ -474,6 +499,10 @@ int main(int argc, char* argv[])
         if (falseScale)
         {
             Q2MAX = Q2MAX*(scale_val*scale_val)/(thr*thr);
+        } else if(fake_external_scales) {
+            int random_pos = rand.Integer(scale_vals.size());  
+            double random_scale = scale_vals[random_pos];
+            Q2MAX = random_scale*random_scale;
         }
         lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);
         myT->Fill();
