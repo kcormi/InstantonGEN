@@ -70,11 +70,11 @@ int main(int argc, char* argv[])
     std::string external_scale_file = "scale_values.csv";
     bool fake_external_scales = true;
 
-    //bool generate_first_mpi = true;
-    //if (generate_first_mpi) {
-    //    std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
-    //    fake_external_scales = true;
-    //}
+    bool generate_first_mpi = true;
+    if (generate_first_mpi) {
+        std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
+        fake_external_scales = true;
+    }
     if (fake_external_scales) {
         std::cout << " Using fake external scales from " << external_scale_file << std::endl;
     }
@@ -89,10 +89,10 @@ int main(int argc, char* argv[])
 
     int NINST=1;
     if(argc == ARGS+4) NINST = atof(argv[11]);
-    //if (generate_first_mpi && (NINST != 1 ) ) {
-    //    cout << " currently multiple instantons are not supported with generating the first MPI" << std::endl;
-    //    return -99;
-    //}
+    if (generate_first_mpi && (NINST != 1 ) ) {
+        cout << " currently multiple instantons are not supported with generating the first MPI" << std::endl;
+        return -99;
+    }
     cout << "Number of instantons generated per event  " << NINST << endl;
     //Init structures needed during generatation
     double maxwt = 0;
@@ -176,10 +176,13 @@ int main(int argc, char* argv[])
     //cout << LHApdf->xfxQ2(2, 0.5, SQRTS*SQRTS) << endl;
     //
     std::ifstream pythia_scales(external_scale_file);
-    double py_scale;
-    std::vector<double> scale_vals;
-    while ( pythia_scales >> py_scale ){
-        scale_vals.push_back( py_scale );
+    double py_scale_mass;
+    double py_scale_pt;
+    std::vector<double> mass_vals;
+    std::vector<double> pt_vals;
+    while ( pythia_scales >> py_scale_mass >> py_scale_pt ){
+        mass_vals.push_back( py_scale_mass );
+        pt_vals.push_back( py_scale_pt );
     }
 
     //Initialize histograms for debugging
@@ -259,17 +262,21 @@ int main(int argc, char* argv[])
         int NI = 0;
         int LOOPS = 0;
         int MAXLOOPS = std::min(NINST,2);
+        if (generate_first_mpi) {
+            MAXLOOPS = 2;
+        }
         while( LOOPS < MAXLOOPS)
         {
             if(LOOPS == 1)
             {
                 partIdStartSecondLoop = fileParts.size();
             }
+            int Nf_this = Nf;
             double x1Tot = 0;
             double x2Tot = 0;
             vector<particle> confBuf;
             int NI_THIS = 0;
-            while ((NI_THIS < NINST/MAXLOOPS) && (NI < NINST))
+            while ( (NI_THIS < double(NINST)/MAXLOOPS) && ((NI < NINST) || (generate_first_mpi && NI_THIS < 1)) )
             {
                 Q2 = 0.0;
                 double mcP = 1.1;
@@ -279,61 +286,78 @@ int main(int argc, char* argv[])
                 double x1x2;
                 double valInstMass;
                 double valx1CDF;
-                while(!mcPass)
-                {
-                    bool keep_M = false;
-                    while (!keep_M)
+                while(!mcPass){
+                    int attempts = 0;
+                    if (generate_first_mpi && LOOPS == 0 )
                     {
-                        //Choose x1 and x2 in proper range
-                        //cout<<"CDFThr: "<<CDFThr<<endl;
-                        //Importance sampling of the instanton mass according to parton level XS.
-                        valXSCDF = rand.Uniform(CDFThr,1);
-                        valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
-                        // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
-                        double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
-                        double drawToAccept = rand.Uniform(0,1);
-                        keep_M = drawToAccept < acceptBelow;
+                        int random_pos = rand.Integer(mass_vals.size());
+                        double random_mass = mass_vals[random_pos];
+                        double random_scale = pt_vals[random_pos];
+                        valInstMass = random_mass;
+                        Q2MAX = random_scale * random_scale;
+                        std::cout << random_scale << std::endl;
+                        Nf_this = -1;
                     }
-                    Q2 = valInstMass * valInstMass;
-                    x1x2 = Q2 / (SQRTS * SQRTS);
-                    //cout<<"x1x2: "<<x1x2<<endl;
-                    //After getting x1x2 from the instanton mass
-                    //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
-                    valx1CDF = rand.Uniform(0,1);
-                    x1 = TMath::Power(x1x2, 1 - valx1CDF);
-                    //cout<<"x1: "<<x1<<endl;
-                    x2 = x1x2 / x1; 
-                    mcP = MCW*rand.Uniform();
-                    double mcTot = 0.0;
-                    for(int i1 = 21; i1 < 22; i1++)
+                    while(!mcPass && attempts < 100000)
                     {
-                        if(i1 == 0) continue;
-                        iq1 = i1;
-                        double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
-                        for(int i2 = 21; i2 < 22; i2++)
+                        if ((!generate_first_mpi) || LOOPS != 0 ) 
                         {
-                            if(i2 == 0) continue;
-                            iq2 = i2;
-                            //double x2p = pdf->parton(iq2,x2,SQRTS);
-                            double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
-                            //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
-                            mcTot += x1p*x2p;
-                            if(mcTot > mcP) {mcPass = true; break;}
+                            bool keep_M = false;
+                            while (!keep_M)
+                            {
+                                //Choose x1 and x2 in proper range
+                                //cout<<"CDFThr: "<<CDFThr<<endl;
+                                //Importance sampling of the instanton mass according to parton level XS.
+                                valXSCDF = rand.Uniform(CDFThr,1);
+                                valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
+                                // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
+                                double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
+                                double drawToAccept = rand.Uniform(0,1);
+                                keep_M = drawToAccept < acceptBelow;
+                            }
                         }
-                        if(mcPass) break;
-                    }
+                        Q2 = valInstMass * valInstMass;
+                        x1x2 = Q2 / (SQRTS * SQRTS);
+                        //cout<<"x1x2: "<<x1x2<<endl;
+                        //After getting x1x2 from the instanton mass
+                        //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
+                        valx1CDF = rand.Uniform(0,1);
+                        x1 = TMath::Power(x1x2, 1 - valx1CDF);
+                        //cout<<"x1: "<<x1<<endl;
+                        x2 = x1x2 / x1; 
+                        mcP = MCW*rand.Uniform();
+                        double mcTot = 0.0;
+                        for(int i1 = 21; i1 < 22; i1++)
+                        {
+                            if(i1 == 0) continue;
+                            iq1 = i1;
+                            double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
+                            for(int i2 = 21; i2 < 22; i2++)
+                            {
+                                if(i2 == 0) continue;
+                                iq2 = i2;
+                                //double x2p = pdf->parton(iq2,x2,SQRTS);
+                                double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
+                                //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
+                                mcTot += x1p*x2p;
+                                if(mcTot > mcP) {mcPass = true; break;}
+                            }
+                            if(mcPass) break;
+                        }
 
-                    //Weight the sample by pdf values of gluons at x1, x2
-                    if(isweight){
-                        weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
-                        mcPass = true;
+                        //Weight the sample by pdf values of gluons at x1, x2
+                        if(isweight){
+                            weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
+                            mcPass = true;
+                        }
+                        //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
+                        //-> hit-or-miss sampling according to the parton distribution function.
+                        pdfN++;
+                        x1_h->Fill(x1);
+                        mcTot_h->Fill(mcTot);
+                        if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
+                        attempts++;
                     }
-                    //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
-                    //-> hit-or-miss sampling according to the parton distribution function.
-                    pdfN++;
-                    x1_h->Fill(x1);
-                    mcTot_h->Fill(mcTot);
-                    if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
                 }
                 x1Tot = x1Tot + x1;
                 x2Tot = x2Tot + x2;
@@ -346,9 +370,11 @@ int main(int argc, char* argv[])
                 partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
 
                 //Generate vector of outgoing fermionic configuration
-                Q2MAX = std::max(Q2, Q2MAX);
+                if (! generate_first_mpi ) {
+                    Q2MAX = std::max(Q2, Q2MAX);
+                }
                 float gluonQ2 = Q2*radiationScale*radiationScale;
-                vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf);
+                vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf_this);
 
                 vector<particle> inPartsThisInst;
 
@@ -406,7 +432,7 @@ int main(int argc, char* argv[])
             partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
 
             //Assign the color lines to the daughters
-            int Nfdraw = Nf > 0 ? Nf : -Nf;
+            int Nfdraw = Nf_this > 0 ? Nf_this : -Nf_this;
             int Nline = confBuf.size()-NI_THIS*Nfdraw+2;
 
             bool color_assigned = false;
@@ -499,9 +525,9 @@ int main(int argc, char* argv[])
         if (falseScale)
         {
             Q2MAX = Q2MAX*(scale_val*scale_val)/(thr*thr);
-        } else if(fake_external_scales) {
-            int random_pos = rand.Integer(scale_vals.size());  
-            double random_scale = scale_vals[random_pos];
+        } else if(fake_external_scales && !generate_first_mpi) {
+            int random_pos = rand.Integer(pt_vals.size());  
+            double random_scale = pt_vals[random_pos];
             Q2MAX = random_scale*random_scale;
         }
         lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);

@@ -105,33 +105,37 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, in
     outgoingPz.push_back(oPz);
     oF << "</event>" << endl;
     //cout << "size check: " << decayK.size() << "\t" << decayPIDs.size() << "\t" << decayColz.size() << endl;
-    //std::cout << "<event>" << endl;
-    //std::cout << "\t" << outParts.size() << " 7000 "<<weight<<" "<< Q << " 7.3e-03 0.118" << endl;
-    //for(int i = 0; i < int(outParts.size()); i++)
-    //{
-    //    std::cout << "\t" << outParts[i].pid;
+    bool writeEvent = false;
+    if (writeEvent) {
+        std::cout << "<event>" << endl;
+        std::cout << "\t" << outParts.size() << " 7000 "<<weight<<" "<< Q << " 7.3e-03 0.118" << endl;
+        for(int i = 0; i < int(outParts.size()); i++)
+        {
+            std::cout << "\t" << outParts[i].pid;
 
-    //    if((i < 2) || (i == idStartSecondCollision) || (i == (idStartSecondCollision + 1)) ) std::cout << "\t-1\t";
-    //    else std::cout << "\t1\t";
-    //    std::cout << outParts[i].m1 << "\t" << outParts[i].m2 << "\t";
+            if((i < 2) || (i == idStartSecondCollision) || (i == (idStartSecondCollision + 1)) ) std::cout << "\t-1\t";
+            else std::cout << "\t1\t";
+            std::cout << outParts[i].m1 << "\t" << outParts[i].m2 << "\t";
 
-    //    std::cout << outParts[i].color[0] <<"\t"<<outParts[i].color[1]<<"\t";
+            std::cout << outParts[i].color[0] <<"\t"<<outParts[i].color[1]<<"\t";
 
-    //    std::cout << outParts[i].p4v.Px() << "\t";
-    //    std::cout << outParts[i].p4v.Py() << "\t";
-    //    std::cout << outParts[i].p4v.Pz() << "\t";
-    //    std::cout << outParts[i].p4v.E() << "\t";
-    //    std::cout << outParts[i].p4v.M() << "\t";
-    //    std::cout << "0\t9" << endl;
-    //}
-    //std::cout << "</event>" << endl;
-    //for ( int i =0; i < incomingE.size(); ++i ){
-    //    std::cout << "E " << incomingE[i] << " " <<outgoingE[i] << std::endl;
-    //    std::cout << "Px " << incomingPx[i] << " " <<outgoingPx[i] << std::endl;
-    //    std::cout << "Py" << incomingPy[i] << " " <<outgoingPy[i] << std::endl;
-    //    std::cout << "Pz " << incomingPz[i] << " " <<outgoingPz[i] << std::endl;
-    //}
-        return 1;
+            std::cout << outParts[i].p4v.Px() << "\t";
+            std::cout << outParts[i].p4v.Py() << "\t";
+            std::cout << outParts[i].p4v.Pz() << "\t";
+            std::cout << outParts[i].p4v.E() << "\t";
+            std::cout << outParts[i].p4v.M() << "\t";
+            std::cout << "0\t9" << endl;
+        }
+        std::cout << "</event>" << endl;
+        for ( int i =0; i < incomingE.size(); ++i ){
+            std::cout << "E " << incomingE[i] << " " <<outgoingE[i] << std::endl;
+            std::cout << "Px " << incomingPx[i] << " " <<outgoingPx[i] << std::endl;
+            std::cout << "Py" << incomingPy[i] << " " <<outgoingPy[i] << std::endl;
+            std::cout << "Pz " << incomingPz[i] << " " <<outgoingPz[i] << std::endl;
+            std::cout << "M " << sqrt(pow(incomingE[i],2) - (pow(incomingPx[i],2) + pow(incomingPy[i],2) + pow(incomingPz[i],2))) << " "  << sqrt( pow(outgoingE[i],2) - (pow(outgoingPx[i],2) + pow(outgoingPy[i],2) + pow(outgoingPz[i],2))) << std::endl; 
+        }
+    }
+    return 1;
 }
 
 int LHEWriter::close()
