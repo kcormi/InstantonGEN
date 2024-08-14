@@ -67,12 +67,19 @@ int main(int argc, char* argv[])
     }
     std::cout << "Using Nf = " << Nf << std::endl;
 
-    std::string external_scale_file = "scale_values.csv";
+    std::string external_scale_file = "scale_values.csv"; // taken as a distribution of scales from non-diffractive collisions
     bool fake_external_scales = true;
 
     bool generate_first_mpi = true;
+    double veto_rate = 4.8663;
+    int nveto = 0;
     if (generate_first_mpi) {
         std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
+        if (veto_rate > 0 )  {
+            std::cout << "Vetoing first mpi with probability of 1 in " << veto_rate << std::endl;
+        } else {
+            std::cout << "Never Vetoing first mpi, veto rate is" << veto_rate << std::endl;
+        }
         fake_external_scales = true;
     }
     if (fake_external_scales) {
@@ -89,10 +96,6 @@ int main(int argc, char* argv[])
 
     int NINST=1;
     if(argc == ARGS+4) NINST = atof(argv[11]);
-    if (generate_first_mpi && (NINST != 1 ) ) {
-        cout << " currently multiple instantons are not supported with generating the first MPI" << std::endl;
-        return -99;
-    }
     cout << "Number of instantons generated per event  " << NINST << endl;
     //Init structures needed during generatation
     double maxwt = 0;
@@ -127,6 +130,7 @@ int main(int argc, char* argv[])
     double rapidity = 0.0;
     double st = 0.0;
     int nd = 0;
+    int NI_THIS = 0;
     //Init output files
     TFile *myF = new TFile((ofName+".root").c_str(),"RECREATE","Holds daughters from instanton decay");
     LHEWriter lheF(ofName, SQRTS, isweight);
@@ -242,6 +246,8 @@ int main(int argc, char* argv[])
     myT->Branch("Q2",&Q2); 
     myT->Branch("LHEScale2",&Q2MAX); 
     myT->Branch("momM",&momM); 
+    myT->Branch("nVetoMPI",&nveto); 
+    myT->Branch("inst_per_loop",&NI_THIS); 
 
     int pdfN = 0;
 
@@ -265,8 +271,22 @@ int main(int argc, char* argv[])
         if (generate_first_mpi) {
             MAXLOOPS = 2;
         }
+        nveto = 0;
+        std::vector<int> inst_per_loop;
+        int NfirstLoop = 1;
+        int NsecondLoop = 0;
+        if ( generate_first_mpi ){
+            NfirstLoop = 1;
+            NsecondLoop = NINST;
+        } else {
+            NfirstLoop = std::floor(NINST / 2);
+            NsecondLoop = NINST - 1;
+        }
+        inst_per_loop.push_back( NfirstLoop );
+        inst_per_loop.push_back( NsecondLoop );
         while( LOOPS < MAXLOOPS)
         {
+            bool veto_this_loop = false;
             if(LOOPS == 1)
             {
                 partIdStartSecondLoop = fileParts.size();
@@ -275,8 +295,8 @@ int main(int argc, char* argv[])
             double x1Tot = 0;
             double x2Tot = 0;
             vector<particle> confBuf;
-            int NI_THIS = 0;
-            while ( (NI_THIS < double(NINST)/MAXLOOPS) && ((NI < NINST) || (generate_first_mpi && NI_THIS < 1)) )
+            NI_THIS = 0;
+            while ( NI_THIS < inst_per_loop[LOOPS] )
             {
                 Q2 = 0.0;
                 double mcP = 1.1;
@@ -295,8 +315,12 @@ int main(int argc, char* argv[])
                         double random_scale = pt_vals[random_pos];
                         valInstMass = random_mass;
                         Q2MAX = random_scale * random_scale;
-                        std::cout << random_scale << std::endl;
                         Nf_this = -1;
+                        double random_for_veto = rand.Uniform(0,1);
+                        if (random_for_veto < (1./veto_rate)){
+                            veto_this_loop = true;
+                            nveto += 1;
+                        }
                     }
                     while(!mcPass && attempts < 100000)
                     {
@@ -424,82 +448,84 @@ int main(int argc, char* argv[])
             NI++;
             NI_THIS++;
             }
-            //Build incoming particles, instanton, and prepare to decay
-            particle partBuf1 = partBase->getParticle(iq1);
-            if(iq1 != partBuf1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBuf1.pid << endl;
-            partBuf1.p4v.SetXYZM(0.0,0.0,x1Tot*SQRTS/2.0,partBuf1.mass);
-            particle partBuf2 = partBase->getParticle(iq2);
-            partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
+            if (!veto_this_loop) {
+                //Build incoming particles, instanton, and prepare to decay
+                particle partBuf1 = partBase->getParticle(iq1);
+                if(iq1 != partBuf1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBuf1.pid << endl;
+                partBuf1.p4v.SetXYZM(0.0,0.0,x1Tot*SQRTS/2.0,partBuf1.mass);
+                particle partBuf2 = partBase->getParticle(iq2);
+                partBuf2.p4v.SetXYZM(0.0,0.0,x2Tot*SQRTS/-2.0,partBuf2.mass);
 
-            //Assign the color lines to the daughters
-            int Nfdraw = Nf_this > 0 ? Nf_this : -Nf_this;
-            int Nline = confBuf.size()-NI_THIS*Nfdraw+2;
+                //Assign the color lines to the daughters
+                int Nfdraw = Nf_this > 0 ? Nf_this : -Nf_this;
+                int Nline = confBuf.size()-NI_THIS*Nfdraw+2;
 
-            bool color_assigned = false;
-            do{
-                vector<int> ipcolor;
-                vector<int> ipanticolor;
-                ipcolor.push_back(-1);
-                ipcolor.push_back(-2);
-                ipanticolor.push_back(-1);
-                ipanticolor.push_back(-2);
-                for(int i = 0; i < confBuf.size(); i++){
-                    if((confBuf[i].pid > 0)&&(confBuf[i].pid < 7)) ipcolor.push_back(i);
-                    else if ((confBuf[i].pid < 0)&&(confBuf[i].pid > -7)) ipanticolor.push_back(i);
-                    else if (confBuf[i].pid == 21){
-                        ipcolor.push_back(i);
-                    ipanticolor.push_back(i);
+                bool color_assigned = false;
+                do{
+                    vector<int> ipcolor;
+                    vector<int> ipanticolor;
+                    ipcolor.push_back(-1);
+                    ipcolor.push_back(-2);
+                    ipanticolor.push_back(-1);
+                    ipanticolor.push_back(-2);
+                    for(int i = 0; i < confBuf.size(); i++){
+                        if((confBuf[i].pid > 0)&&(confBuf[i].pid < 7)) ipcolor.push_back(i);
+                        else if ((confBuf[i].pid < 0)&&(confBuf[i].pid > -7)) ipanticolor.push_back(i);
+                        else if (confBuf[i].pid == 21){
+                            ipcolor.push_back(i);
+                        ipanticolor.push_back(i);
+                        }
+                    }
+                    for(int i = 0; i < Nline; i++){
+                        int ipc = rand.Integer(ipcolor.size());
+                        int ipac;
+                        do{
+                          ipac = rand.Integer(ipanticolor.size());
+                          if(ipanticolor.size() == 1){
+                              if(ipanticolor[ipac]==ipcolor[ipc])  break;
+                              else color_assigned = true;
+                          }
+                        }
+                        while(ipanticolor[ipac]==ipcolor[ipc]);
+                        if(ipcolor[ipc] < 0){
+                            if( ipcolor[ipc] == -1 ) partBuf1.color[1] = iline;
+                            else partBuf2.color[1] = iline;
+                        }
+                        else{
+                            confBuf[ipcolor[ipc]].color[0] = iline;
+                        }
+                        if(ipanticolor[ipac] < 0){
+                            if( ipanticolor[ipac] == -1 ) partBuf1.color[0] = iline;
+                            else partBuf2.color[0] = iline;
+                        }
+                        else{
+                            confBuf[ipanticolor[ipac]].color[1] = iline;
+                        }
+                        ipcolor.erase(ipcolor.begin()+ipc);
+                        ipanticolor.erase(ipanticolor.begin()+ipac);
+                        iline++;
                     }
                 }
-                for(int i = 0; i < Nline; i++){
-                    int ipc = rand.Integer(ipcolor.size());
-                    int ipac;
-                    do{
-                      ipac = rand.Integer(ipanticolor.size());
-                      if(ipanticolor.size() == 1){
-                          if(ipanticolor[ipac]==ipcolor[ipc])  break;
-                          else color_assigned = true;
-                      }
-                    }
-                    while(ipanticolor[ipac]==ipcolor[ipc]);
-                    if(ipcolor[ipc] < 0){
-                        if( ipcolor[ipc] == -1 ) partBuf1.color[1] = iline;
-                        else partBuf2.color[1] = iline;
-                    }
-                    else{
-                        confBuf[ipcolor[ipc]].color[0] = iline;
-                    }
-                    if(ipanticolor[ipac] < 0){
-                        if( ipanticolor[ipac] == -1 ) partBuf1.color[0] = iline;
-                        else partBuf2.color[0] = iline;
-                    }
-                    else{
-                        confBuf[ipanticolor[ipac]].color[1] = iline;
-                    }
-                    ipcolor.erase(ipcolor.begin()+ipc);
-                    ipanticolor.erase(ipanticolor.begin()+ipac);
-                    iline++;
+                while(!color_assigned);
+                vector<particle> inParts;
+
+                inParts.push_back(partBuf1);
+                inParts.push_back(partBuf2);
+
+                fileParts.push_back(inParts[0]);
+                fileParts.push_back(inParts[1]);
+                st = 0;
+
+                for(int i = 0; i < confBuf.size(); i++)
+                {
+                    daughtersPt.push_back(confBuf[i].p4v.Pt());
+                    daughtersEta.push_back(confBuf[i].p4v.Eta());
+                    daughtersPhi.push_back(confBuf[i].p4v.Phi());
+                    daughtersE.push_back(confBuf[i].p4v.E());
+                    daughtersID.push_back(confBuf[i].pid);
+                    fileParts.push_back(confBuf[i]);
+                    st += confBuf[i].p4v.Pt();
                 }
-            }
-            while(!color_assigned);
-            vector<particle> inParts;
-
-            inParts.push_back(partBuf1);
-            inParts.push_back(partBuf2);
-
-            fileParts.push_back(inParts[0]);
-            fileParts.push_back(inParts[1]);
-            st = 0;
-
-            for(int i = 0; i < confBuf.size(); i++)
-            {
-                daughtersPt.push_back(confBuf[i].p4v.Pt());
-                daughtersEta.push_back(confBuf[i].p4v.Eta());
-                daughtersPhi.push_back(confBuf[i].p4v.Phi());
-                daughtersE.push_back(confBuf[i].p4v.E());
-                daughtersID.push_back(confBuf[i].pid);
-                fileParts.push_back(confBuf[i]);
-                st += confBuf[i].p4v.Pt();
             }
 
         LOOPS++;
