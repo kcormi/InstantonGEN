@@ -75,8 +75,8 @@ int main(int argc, char* argv[])
     int nveto = 0;
     if (generate_first_mpi) {
         std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
-        if (veto_rate > 0 )  {
-            std::cout << "Vetoing first mpi with probability of 1 in " << veto_rate << std::endl;
+        if (veto_rate >= 0 )  {
+            std::cout << "Vetoing first mpi with probability of NINST/nmpi" << std::endl;
         } else {
             std::cout << "Never Vetoing first mpi, veto rate is" << veto_rate << std::endl;
         }
@@ -94,9 +94,31 @@ int main(int argc, char* argv[])
     if(argc == ARGS+3) radiationScale = atof(argv[10]);
     cout << "scaling q-scale for n-gluons by  " << radiationScale << endl;
 
-    int NINST=1;
-    if(argc == ARGS+4) NINST = atof(argv[11]);
-    cout << "Number of instantons generated per event  " << NINST << endl;
+    int NINST;
+    float MEAN=1;
+    if(argc == ARGS+4) MEAN = atof(argv[11]);
+    cout << "Number of instantons generated per event  " << MEAN << endl;
+
+    bool do_poisson = false;
+    std::vector<double> poisson_cdf;
+    if (do_poisson){
+        std::cout << "Treating MEAN as the poisson mean: " << MEAN << std::endl;
+        int MAXN = 10;
+        float running_sum = 0;
+        int factorial = 1;
+        float expo = std::pow(2.71828, -MEAN);
+        for( int i = 0; i < MAXN; i++) {
+            factorial *= std::max(1, i );
+            float this_pow = std::pow( MEAN, i );
+            running_sum += this_pow/factorial;
+            float this_cdf = running_sum * expo;
+            std::cout << "Poisson CDF with lamda = "  << MEAN << ", k = " << i << " is " << this_cdf << std::endl;
+            poisson_cdf.push_back(this_cdf);
+        }
+    } else {
+        std::cout << "Generating exactly " << MEAN << " instantons per event. " << std::endl;
+        NINST = MEAN;
+    }
     //Init structures needed during generatation
     double maxwt = 0;
     double maxMCtot = 0.0;
@@ -182,11 +204,14 @@ int main(int argc, char* argv[])
     std::ifstream pythia_scales(external_scale_file);
     double py_scale_mass;
     double py_scale_pt;
+    int py_nmpi;
     std::vector<double> mass_vals;
     std::vector<double> pt_vals;
-    while ( pythia_scales >> py_scale_mass >> py_scale_pt ){
+    std::vector<int> mpi_vals;
+    while ( pythia_scales >> py_scale_mass >> py_scale_pt >> py_nmpi){
         mass_vals.push_back( py_scale_mass );
         pt_vals.push_back( py_scale_pt );
+        mpi_vals.push_back( py_nmpi );
     }
 
     //Initialize histograms for debugging
@@ -248,8 +273,10 @@ int main(int argc, char* argv[])
     myT->Branch("momM",&momM); 
     myT->Branch("nVetoMPI",&nveto); 
     myT->Branch("inst_per_loop",&NI_THIS); 
+    myT->Branch("veto_rate",&veto_rate); 
 
     int pdfN = 0;
+
 
     while(NF < Nevt)//Main event generation loop
     {
@@ -263,13 +290,29 @@ int main(int argc, char* argv[])
         vector<particle> fileParts;
         int partIdStartSecondLoop = 0;
         int iline = 501;
+        bool veto_this_event = false;
+
+        if (do_poisson)
+        {
+            NINST = 0;
+            float rand_inst_draw = rand.Uniform(0,1);
+            for( int i = 0; i < poisson_cdf.size(); i++ ){
+                NINST = i;
+                if (rand_inst_draw < poisson_cdf[i]){
+                    break;
+                }
+            }
+        }
+        if (NINST == 0 ){
+            continue;
+        }
 
         double Q2MAX = 0.0;
         int NI = 0;
         int LOOPS = 0;
         int MAXLOOPS = std::min(NINST,2);
         if (generate_first_mpi) {
-            MAXLOOPS = 2;
+            MAXLOOPS =  NINST > 0 ? 2 : 1;
         }
         nveto = 0;
         std::vector<int> inst_per_loop;
@@ -313,11 +356,16 @@ int main(int argc, char* argv[])
                         int random_pos = rand.Integer(mass_vals.size());
                         double random_mass = mass_vals[random_pos];
                         double random_scale = pt_vals[random_pos];
+                        double random_nmpi = mpi_vals[random_pos];
+                        if ( random_nmpi < NINST ) {
+                            veto_this_event = true;
+                        }
                         valInstMass = random_mass;
                         Q2MAX = random_scale * random_scale;
                         Nf_this = -1;
+                        veto_rate = veto_rate >= 0 ? random_nmpi : veto_rate;
                         double random_for_veto = rand.Uniform(0,1);
-                        if (random_for_veto < (1./veto_rate)){
+                        if ( random_for_veto < (NINST/veto_rate) ){
                             veto_this_loop = true;
                             nveto += 1;
                         }
@@ -531,6 +579,9 @@ int main(int argc, char* argv[])
         LOOPS++;
         }
 
+        if ((fileParts.size() == 0) || veto_this_event ){
+            continue;
+        }
 
 
         if(weight > maxwt) 
