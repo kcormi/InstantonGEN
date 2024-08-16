@@ -70,6 +70,11 @@ int main(int argc, char* argv[])
     std::string external_scale_file = "scale_values.csv"; // taken as a distribution of scales from non-diffractive collisions
     bool fake_external_scales = true;
 
+    bool veto_small_impact_parameter = true;
+    if(veto_small_impact_parameter){
+        std::cout << "Vetoing some fraction of events where the original mass scale is below the instanton mass " << std::endl;
+    }
+
     bool generate_first_mpi = true;
     double veto_rate = 4.8663;
     int nveto = 0;
@@ -276,6 +281,7 @@ int main(int argc, char* argv[])
     myT->Branch("veto_rate",&veto_rate); 
 
     int pdfN = 0;
+    int veto_counter = 0;
 
 
     while(NF < Nevt)//Main event generation loop
@@ -306,6 +312,10 @@ int main(int argc, char* argv[])
         if (NINST == 0 ){
             continue;
         }
+        int random_pos = rand.Integer(mass_vals.size());
+        double random_mass = mass_vals[random_pos];
+        double random_scale = pt_vals[random_pos];
+        double random_nmpi = mpi_vals[random_pos];
 
         double Q2MAX = 0.0;
         int NI = 0;
@@ -353,13 +363,13 @@ int main(int argc, char* argv[])
                     int attempts = 0;
                     if (generate_first_mpi && LOOPS == 0 )
                     {
-                        int random_pos = rand.Integer(mass_vals.size());
-                        double random_mass = mass_vals[random_pos];
-                        double random_scale = pt_vals[random_pos];
-                        double random_nmpi = mpi_vals[random_pos];
                         if ( random_nmpi < NINST ) {
                             veto_this_event = true;
                         }
+                        random_pos = rand.Integer(mass_vals.size());
+                        random_mass = mass_vals[random_pos];
+                        random_scale = pt_vals[random_pos];
+                        random_nmpi = mpi_vals[random_pos];
                         valInstMass = random_mass;
                         Q2MAX = random_scale * random_scale;
                         Nf_this = -1;
@@ -429,6 +439,17 @@ int main(int argc, char* argv[])
                         mcTot_h->Fill(mcTot);
                         if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
                         attempts++;
+                    }
+                }
+                double draw_to_reject_scale = rand.Uniform(0,1);
+                if (veto_small_impact_parameter) {
+                    int print_veto_freq = 50;
+                    if (draw_to_reject_scale > random_mass / sqrt(Q2) ){
+                        veto_this_event = true;
+                        if (veto_counter % print_veto_freq == 0 ){
+                            std::cout << " (Printing 1/" << print_veto_freq << ") Vetoed event for impact parameter/scale settings" << std::endl;
+                        }
+                        veto_counter++;
                     }
                 }
                 x1Tot = x1Tot + x1;
