@@ -33,9 +33,9 @@ int main(int argc, char* argv[])
 {
 
     //read arguements and do conversions and checks on them
-    if(argc != ARGS+1 && argc != ARGS+2 && argc != ARGS+3 && argc != ARGS+4)
+    if(argc != ARGS+1 && argc != ARGS+2 && argc != ARGS+3 && argc != ARGS+4 && argc != ARGS+5)
     {
-        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)] [radiationScale (default 1.0)] [NINST (default 1)]" << endl;
+        cout << "InstantonGEN sqrtS Nevents randomSeed randomSeed2  minMass maxweight Nf Filename [isWeighted (default 0)] [radiationScale (default 1.0)] [NINST (default 1)] [veto multiplier (default 1)]" << endl;
         return -99;
     }
 
@@ -68,22 +68,39 @@ int main(int argc, char* argv[])
     std::cout << "Using Nf = " << Nf << std::endl;
 
     std::string external_scale_file = "scale_values.csv"; // taken as a distribution of scales from non-diffractive collisions
-    bool fake_external_scales = true;
-
-    bool veto_small_impact_parameter = true;
-    if(veto_small_impact_parameter){
-        std::cout << "Vetoing some fraction of events where the original mass scale is below the instanton mass " << std::endl;
+    std::string external_lhe_file = "lhe_info.lhe"; // take to write in the first emission, should match above scale file
+    bool fake_external_scales = false;
+    bool use_fixed_scale = true;
+    double fixed_scale = 6500;
+    if (use_fixed_scale) {
+            std::cout << "Setting all events to used the fixed scale " << fixed_scale << std::endl; 
     }
 
-    bool generate_first_mpi = true;
-    double veto_rate = 4.8663;
+    bool veto_small_impact_parameter = false;
+    if(veto_small_impact_parameter){
+        std::cout << "Vetoing some fraction of events based on benhancement_factor/max(benhancement_factor) " << std::endl;
+    }
+
+    bool generate_first_mpi = false;
+    double average_veto_rate = 4.8663;
+    double veto_rate;
+    double inv_veto_rate;
+    double veto_multiplier = 1;
+    if(argc == ARGS+5) veto_multiplier = atof(argv[12]);
+    cout << "Veto multiplier  " <<  veto_multiplier << endl;
+
+    bool do_flat_veto = false;
     int nveto = 0;
     if (generate_first_mpi) {
-        std::cout << "Generating first mpi as 2->2 instanton (flavour = -1) using external scales" << std::endl;
-        if (veto_rate >= 0 )  {
-            std::cout << "Vetoing first mpi with probability of NINST/nmpi" << std::endl;
+        std::cout << "Taking first emission from external lhe file " << external_lhe_file << "and using external scales from " << external_scale_file << std::endl;
+        if (average_veto_rate >= 0 )  {
+            if (do_flat_veto) {
+                std::cout << "Doing flat MPI veto with probability 1/" << average_veto_rate << std::endl;
+            } else {
+                std::cout << "Vetoing first mpi with probability of (NINST*" << veto_multiplier << ")/(nmpi_avg*benhancement) with nmpi_avg = " << average_veto_rate << std::endl;
+            }
         } else {
-            std::cout << "Never Vetoing first mpi, veto rate is" << veto_rate << std::endl;
+            std::cout << "Never Vetoing first mpi, veto rate is" << average_veto_rate << std::endl;
         }
         fake_external_scales = true;
     }
@@ -96,12 +113,12 @@ int main(int argc, char* argv[])
     if(argc >= ARGS+2) isweight = atoi(argv[9]);
 
     float radiationScale = 1;
-    if(argc == ARGS+3) radiationScale = atof(argv[10]);
+    if(argc >= ARGS+3) radiationScale = atof(argv[10]);
     cout << "scaling q-scale for n-gluons by  " << radiationScale << endl;
 
     int NINST;
     float MEAN=1;
-    if(argc == ARGS+4) MEAN = atof(argv[11]);
+    if(argc >= ARGS+4 ) MEAN = atof(argv[11]);
     cout << "Number of instantons generated per event  " << MEAN << endl;
 
     bool do_poisson = false;
@@ -138,6 +155,7 @@ int main(int argc, char* argv[])
     vector<double> daughtersEta;
     vector<double> daughtersPhi;
     vector<double> daughtersE;
+    vector<double> daughtersE_com;
     vector<double> daughtersID;
     TLorentzVector mom(0.0,0.0,0.0,0.0);
     TLorentzVector u1(0.0,0.0,0.0,0.0);
@@ -210,13 +228,74 @@ int main(int argc, char* argv[])
     double py_scale_mass;
     double py_scale_pt;
     int py_nmpi;
+    double py_benhancement;
     std::vector<double> mass_vals;
     std::vector<double> pt_vals;
     std::vector<int> mpi_vals;
-    while ( pythia_scales >> py_scale_mass >> py_scale_pt >> py_nmpi){
-        mass_vals.push_back( py_scale_mass );
-        pt_vals.push_back( py_scale_pt );
-        mpi_vals.push_back( py_nmpi );
+    std::vector<double> benhancement_vals;
+    double max_benhancement = -1;
+    if (fake_external_scales){
+        while ( pythia_scales >> py_scale_mass >> py_scale_pt >> py_nmpi >> py_benhancement){
+            mass_vals.push_back( py_scale_mass );
+            pt_vals.push_back( py_scale_pt );
+            mpi_vals.push_back( py_nmpi );
+            benhancement_vals.push_back(py_benhancement); 
+            max_benhancement = std::max( max_benhancement, py_benhancement);
+        }
+    }
+
+    std::ifstream pythia_emissions(external_lhe_file);
+    std::string lhe_to_keep;
+    std::string lhe_line;
+    std::vector<std::string> lhe_events;
+    std::vector<std::string> lhe_headers;
+    std::vector<int> lhe_nparts;
+    std::vector<int> lhe_max_colours;
+    int max_colour = 0;
+    bool start_events = false;
+    int event_line_counter = 0;
+    if (generate_first_mpi) {
+        while ( std::getline(pythia_emissions,lhe_line) ){
+            if (start_events){
+                if (lhe_line == "</event>"){
+                    lhe_events.push_back(lhe_to_keep);
+                    lhe_nparts.push_back(event_line_counter - 1);
+                    lhe_max_colours.push_back(max_colour);
+                    lhe_to_keep = "";
+                } else if (lhe_line == "<event>" ) {
+                    event_line_counter = 0;
+                    max_colour = 0;
+                } else if (lhe_line[0] == std::string("#")[0]) {
+                    ;
+                } else {
+                    if (event_line_counter == 0){
+                        lhe_line = "#" + lhe_line;
+                        lhe_headers.push_back(lhe_line);
+                    } else {
+                        std::stringstream ss(lhe_line);
+                        int _id1, _id2, _m1, _m2, _c1, _c2;
+                        float _px, _py, _pz, _e, _m, _o1, _o2;
+                        while ( ss >> _id1 >> _id2 >> _m1 >> _m2 >> _c1 >> _c2 >> _px >> _py >> _pz >> _e >> _m >> _o1 >> _o2 ){
+                            _c1 = _c1 > 0 ? _c1 + 400 : _c1;
+                            _c2 = _c2 > 0 ?_c2 + 400 : _c2;
+                            std::ostringstream new_lhe_line;
+                            new_lhe_line << std::scientific << "\t\t" << _id1 << "\t" << _id2 << "\t" << _m1 << "\t" << _m2 << "\t" << _c1 << "\t" << _c2 << " \t" << _px << "\t" << _py << "\t" << _pz << "\t" << _e << "\t" << _m << "\t" << int(_o1) << " " << int(_o2);
+                            lhe_line = new_lhe_line.str();
+                            max_colour = std::max(max_colour, std::max(_c1,_c2));
+                        }
+                        std::string add = event_line_counter > 1 ? "\n" : "";
+                        lhe_line = add + lhe_line;
+                        lhe_to_keep += lhe_line;
+                    }
+                    event_line_counter += 1;
+                }
+            } else {
+                if  (lhe_line == "</init>") {
+                    start_events = true;
+                }
+            }
+
+        }
     }
 
     //Initialize histograms for debugging
@@ -260,11 +339,18 @@ int main(int argc, char* argv[])
     }
 
     //Initialize TTree to save event info
+    double eta_rms = 0;
+    double pt_weighted_eta_rms = 0;
+    double eta_mean = 0;
+    double pt_weighted_eta_mean = 0;
+    std::vector<double> eta_daughters;
+    std::vector<double> pt_daughters;
     TTree *myT = new TTree("mcTree","mcTree");
     myT->Branch("daughtersPt",&daughtersPt); 
     myT->Branch("daughtersEta",&daughtersEta); 
     myT->Branch("daughtersPhi",&daughtersPhi); 
     myT->Branch("daughtersE",&daughtersE); 
+    myT->Branch("daughtersE_com",&daughtersE_com); 
     myT->Branch("daughtersID",&daughtersID); 
     myT->Branch("weight",&weight); 
     myT->Branch("pz",&pz); 
@@ -279,6 +365,9 @@ int main(int argc, char* argv[])
     myT->Branch("nVetoMPI",&nveto); 
     myT->Branch("inst_per_loop",&NI_THIS); 
     myT->Branch("veto_rate",&veto_rate); 
+    myT->Branch("inv_veto_rate",&inv_veto_rate); 
+    myT->Branch("eta_rms",&eta_rms); 
+    myT->Branch("pt_weighted_eta_rms",&pt_weighted_eta_rms); 
 
     int pdfN = 0;
     int veto_counter = 0;
@@ -291,8 +380,12 @@ int main(int argc, char* argv[])
         daughtersEta.clear();
         daughtersPhi.clear();
         daughtersE.clear();
+        daughtersE_com.clear();
         daughtersID.clear();
 
+        std::string random_lhe_info = "";
+        std::string random_lhe_old_header = "";
+        int random_lhe_nparts = 0;
         vector<particle> fileParts;
         int partIdStartSecondLoop = 0;
         int iline = 501;
@@ -308,14 +401,29 @@ int main(int argc, char* argv[])
                     break;
                 }
             }
+            if (NINST == 0 ){
+                continue;
+            }
         }
-        if (NINST == 0 ){
-            continue;
-        }
+
         int random_pos = rand.Integer(mass_vals.size());
-        double random_mass = mass_vals[random_pos];
-        double random_scale = pt_vals[random_pos];
-        double random_nmpi = mpi_vals[random_pos];
+        double random_mass = generate_first_mpi ? mass_vals[random_pos] : 0;
+        double random_scale = generate_first_mpi ? pt_vals[random_pos] : 0;
+        double random_nmpi = generate_first_mpi ? mpi_vals[random_pos] : 0;
+        double random_benhancement = generate_first_mpi ? benhancement_vals[random_pos] : 0;
+
+        double draw_to_reject_scale = rand.Uniform(0,1);
+        if (veto_small_impact_parameter) {
+            int print_veto_freq = 50;
+            if (draw_to_reject_scale > random_benhancement / max_benhancement ){
+                veto_this_event = true;
+                if (veto_counter % print_veto_freq == 0 ){
+                    std::cout << " (Printing 1/" << print_veto_freq << ") Vetoed event for impact parameter/scale settings" << std::endl;
+                }
+                veto_counter++;
+                continue;
+            }
+        }
 
         double Q2MAX = 0.0;
         int NI = 0;
@@ -332,8 +440,8 @@ int main(int argc, char* argv[])
             NfirstLoop = 1;
             NsecondLoop = NINST;
         } else {
-            NfirstLoop = std::floor(NINST / 2);
-            NsecondLoop = NINST - 1;
+            NfirstLoop = std::ceil(NINST / 2.);
+            NsecondLoop = NINST - NfirstLoop;
         }
         inst_per_loop.push_back( NfirstLoop );
         inst_per_loop.push_back( NsecondLoop );
@@ -349,6 +457,8 @@ int main(int argc, char* argv[])
             double x2Tot = 0;
             vector<particle> confBuf;
             NI_THIS = 0;
+            //see if the event should be vetoed based on impact parameter
+
             while ( NI_THIS < inst_per_loop[LOOPS] )
             {
                 Q2 = 0.0;
@@ -361,159 +471,186 @@ int main(int argc, char* argv[])
                 double valx1CDF;
                 while(!mcPass){
                     int attempts = 0;
-                    if (generate_first_mpi && LOOPS == 0 )
+                    if (generate_first_mpi && LOOPS == 0 ) //just take the MPI from the lhe event
                     {
-                        if ( random_nmpi < NINST ) {
-                            veto_this_event = true;
-                        }
-                        random_pos = rand.Integer(mass_vals.size());
-                        random_mass = mass_vals[random_pos];
-                        random_scale = pt_vals[random_pos];
-                        random_nmpi = mpi_vals[random_pos];
+                        //if ( random_nmpi < NINST ) {
+                        //    veto_this_event = true;
+                        //}
+                        //random_pos = rand.Integer(mass_vals.size());
+                        //random_mass = mass_vals[random_pos];
+                        //random_scale = pt_vals[random_pos];
+                        //random_nmpi = mpi_vals[random_pos];
+                        //random_benhancement = benhancement_vals[random_pos];
+                        random_lhe_info = lhe_events[random_pos];
+                        random_lhe_nparts = lhe_nparts[random_pos];
+                        random_lhe_old_header = lhe_headers[random_pos];
                         valInstMass = random_mass;
                         Q2MAX = random_scale * random_scale;
                         Nf_this = -1;
-                        veto_rate = veto_rate >= 0 ? random_nmpi : veto_rate;
+                        veto_rate = (average_veto_rate < 0) || (do_flat_veto) ? average_veto_rate: average_veto_rate * random_benhancement;
+                        inv_veto_rate = 1./veto_rate;
+                        veto_this_loop = true; 
                         double random_for_veto = rand.Uniform(0,1);
-                        if ( random_for_veto < (NINST/veto_rate) ){
-                            veto_this_loop = true;
+                        if ( random_for_veto < (NINST*veto_multiplier/(veto_rate) ) ){
+                            random_lhe_info = "";
+                            random_lhe_nparts = 0;
                             nveto += 1;
+                        } else {
+                            iline = lhe_max_colours[random_pos] + 1;
                         }
-                    }
-                    while(!mcPass && attempts < 100000)
-                    {
-                        if ((!generate_first_mpi) || LOOPS != 0 ) 
+                        mcPass = true;
+                    } else { //generate an actual instanton
+                        while(!mcPass && attempts < 100000)
                         {
-                            bool keep_M = false;
-                            while (!keep_M)
+                            if ((!generate_first_mpi) || LOOPS != 0 ) 
                             {
-                                //Choose x1 and x2 in proper range
-                                //cout<<"CDFThr: "<<CDFThr<<endl;
-                                //Importance sampling of the instanton mass according to parton level XS.
-                                valXSCDF = rand.Uniform(CDFThr,1);
-                                valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
-                                // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
-                                double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
-                                double drawToAccept = rand.Uniform(0,1);
-                                keep_M = drawToAccept < acceptBelow;
+                                bool keep_M = false;
+                                while (!keep_M)
+                                {
+                                    //Choose x1 and x2 in proper range
+                                    //cout<<"CDFThr: "<<CDFThr<<endl;
+                                    //Importance sampling of the instanton mass according to parton level XS.
+                                    valXSCDF = rand.Uniform(CDFThr,1);
+                                    valInstMass = invertCDF(valXSCDF, ENERGYPARTON, CDF, XSPDF, LEN);
+                                    // regulate as M^6/(M^6 + M0^6) where M0 is the threshold
+                                    double acceptBelow = std::pow(valInstMass-ENERGYPARTON[0], thr_pow)/(std::pow(valInstMass-ENERGYPARTON[0], thr_pow) + std::pow(thr-ENERGYPARTON[0], thr_pow));
+                                    double drawToAccept = rand.Uniform(0,1);
+                                    keep_M = drawToAccept < acceptBelow;
+                                }
                             }
+                            Q2 = valInstMass * valInstMass;
+                            x1x2 = Q2 / (SQRTS * SQRTS);
+                            //cout<<"x1x2: "<<x1x2<<endl;
+                            //After getting x1x2 from the instanton mass
+                            //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
+                            valx1CDF = rand.Uniform(0,1);
+                            x1 = TMath::Power(x1x2, 1 - valx1CDF);
+                            //cout<<"x1: "<<x1<<endl;
+                            x2 = x1x2 / x1; 
+                            mcP = MCW*rand.Uniform();
+                            double mcTot = 0.0;
+                            for(int i1 = 21; i1 < 22; i1++)
+                            {
+                                if(i1 == 0) continue;
+                                iq1 = i1;
+                                double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
+                                for(int i2 = 21; i2 < 22; i2++)
+                                {
+                                    if(i2 == 0) continue;
+                                    iq2 = i2;
+                                    //double x2p = pdf->parton(iq2,x2,SQRTS);
+                                    double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
+                                    //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
+                                    mcTot += x1p*x2p;
+                                    if(mcTot > mcP) {mcPass = true; break;}
+                                }
+                                if(mcPass) break;
+                            }
+
+                            //Weight the sample by pdf values of gluons at x1, x2
+                            if(isweight){
+                                weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
+                                mcPass = true;
+                            }
+                            //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
+                            //-> hit-or-miss sampling according to the parton distribution function.
+                            pdfN++;
+                            x1_h->Fill(x1);
+                            mcTot_h->Fill(mcTot);
+                            if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
+                            attempts++;
                         }
-                        Q2 = valInstMass * valInstMass;
-                        x1x2 = Q2 / (SQRTS * SQRTS);
-                        //cout<<"x1x2: "<<x1x2<<endl;
-                        //After getting x1x2 from the instanton mass
-                        //Importance sampling of x1 according to f(x1|x1x2) = - 1/(x1 * Ln(x1x2)), when x1~U(0,1), x2~U(0,1)
-                        valx1CDF = rand.Uniform(0,1);
-                        x1 = TMath::Power(x1x2, 1 - valx1CDF);
-                        //cout<<"x1: "<<x1<<endl;
-                        x2 = x1x2 / x1; 
-                        mcP = MCW*rand.Uniform();
-                        double mcTot = 0.0;
-                        for(int i1 = 21; i1 < 22; i1++)
+
+
+                        x1Tot = x1Tot + x1;
+                        x2Tot = x2Tot + x2;
+
+                        //Build incoming particles, instanton, and prepare to decay
+                        particle partBufThisInst1 = partBase->getParticle(iq1);
+                        if(iq1 != partBufThisInst1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBufThisInst1.pid << endl;
+                        partBufThisInst1.p4v.SetXYZM(0.0,0.0,x1*SQRTS/2.0,partBufThisInst1.mass);
+                        particle partBufThisInst2 = partBase->getParticle(iq2);
+                        partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
+
+                        //Generate vector of outgoing fermionic configuration
+                        if (! generate_first_mpi ) {
+                            Q2MAX = std::max(Q2, Q2MAX);
+                        }
+                        float gluonQ2 = Q2*radiationScale*radiationScale;
+                        vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf_this);
+
+                        vector<particle> inPartsThisInst;
+
+                        inPartsThisInst.push_back(partBufThisInst1);
+                        inPartsThisInst.push_back(partBufThisInst2);
+
+                        //Build the mother particle from incoming partons
+                        particle mother;
+                        mother.p4v = inPartsThisInst[0].p4v + inPartsThisInst[1].p4v;
+                        mother.mass = mother.p4v.M();
+                        vector<double> masses;
+                        for(int i = 0; i < confBufThisInst.size(); i++)
                         {
-                            if(i1 == 0) continue;
-                            iq1 = i1;
-                            double x1p = LHApdf->xfxQ2(iq1, x1, Q2)/x1;
-                            for(int i2 = 21; i2 < 22; i2++)
+                            masses.push_back(confBufThisInst[i].mass);
+                        }
+                        u1.SetXYZM(0.0,0.0,x1*SQRTS/2.0,inPartsThisInst[0].mass);
+                        u2.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,inPartsThisInst[1].mass);
+                        mom = u1 + u2;
+                        momM = mom.M();
+                        pz = mom.Pz();
+                        rapidity = mom.Rapidity();
+                        nd = confBufThisInst.size();
+
+                        //"Decay" mother to the generated configuration
+                        Rambo ramboGeneral(confBufThisInst.size(),mom,masses,rand.GetSeed());
+                        ramboGeneral.Generate();
+
+                        //Extract Decay 4-vectors
+                        double pt_sum = 0;
+                        eta_rms = 0;
+                        pt_weighted_eta_rms = 0;
+                        pt_daughters.clear();
+                        eta_daughters.clear();
+                        eta_mean = 0;
+                        pt_weighted_eta_mean = 0;
+                        for(int ii = 0; ii < confBufThisInst.size(); ii++)
+                        {
+                            //TLorentzVector prod = *gen.GetDecay(ii);
+                            TLorentzVector prod = *ramboGeneral.GetDecay(ii);
+                            confBufThisInst[ii].p4v = prod;
+                            confBufThisInst[ii].m1 = 1 + partIdStartSecondLoop +  random_lhe_nparts;
+                            confBufThisInst[ii].m2 = 2 + partIdStartSecondLoop + random_lhe_nparts;
+                            int kinI = confBufThisInst[ii].pid + 6;
+                            if(fabs(confBufThisInst[ii].pid) < 7) 
                             {
-                                if(i2 == 0) continue;
-                                iq2 = i2;
-                                //double x2p = pdf->parton(iq2,x2,SQRTS);
-                                double x2p = LHApdf->xfxQ2(iq2, x2, Q2)/x2;
-                                //cout<<"x1: "<<x1<<", x2: "<<x2<<", x1p: "<<x1p<<", x2p: "<<x2p<<", x1p*x2p: "<<x1p*x2p<<endl;
-                                mcTot += x1p*x2p;
-                                if(mcTot > mcP) {mcPass = true; break;}
+                                pt_daughters.push_back( confBufThisInst[ii].p4v.Pt() );
+                                eta_daughters.push_back( confBufThisInst[ii].p4v.Eta() );
+                                eta_mean += confBufThisInst[ii].p4v.Eta();
+                                pt_weighted_eta_mean += confBufThisInst[ii].p4v.Eta()*confBufThisInst[ii].p4v.Pt() ;
+                                pt_sum += confBufThisInst[ii].p4v.Pt();
+                                pt_hv[kinI].Fill(confBufThisInst[ii].p4v.Pt());
+                                eta_hv[kinI].Fill(confBufThisInst[ii].p4v.Eta());
+                                phi_hv[kinI].Fill(confBufThisInst[ii].p4v.Phi());
                             }
-                            if(mcPass) break;
+                            outID_h->Fill(confBufThisInst[ii].pid);
                         }
+                        eta_mean /= eta_daughters.size();
+                        pt_weighted_eta_mean /= pt_sum;
 
-                        //Weight the sample by pdf values of gluons at x1, x2
-                        if(isweight){
-                            weight = mcTot * XSIntegralThr; // pdf of the partons * integrated XS(as constant)
-                            mcPass = true;
+                        for ( int i =0; i < eta_daughters.size(); i++ )
+                        {
+                            eta_rms += std::pow((eta_daughters[i]-eta_mean), 2);
+                            pt_weighted_eta_rms = std::pow( (eta_daughters[i]-pt_weighted_eta_mean)*pt_daughters[i], 2 );
                         }
-                        //For unweighted genration, mcPass is turned true with probability x1p*x2p/MCW
-                        //-> hit-or-miss sampling according to the parton distribution function.
-                        pdfN++;
-                        x1_h->Fill(x1);
-                        mcTot_h->Fill(mcTot);
-                        if(maxMCtot < mcTot) {maxMCtot = mcTot; cout << "Max MC Total: " << maxMCtot << endl;}
-                        attempts++;
+                        eta_rms = std::pow( eta_rms/eta_daughters.size(), 0.5);
+                        pt_weighted_eta_rms = std::pow( pt_weighted_eta_rms/pt_sum, 0.5);
+                        for (int i=0; i<confBufThisInst.size(); i++)
+                        {
+                                confBuf.push_back(confBufThisInst[i]);
+                        }
                     }
                 }
-                double draw_to_reject_scale = rand.Uniform(0,1);
-                if (veto_small_impact_parameter) {
-                    int print_veto_freq = 50;
-                    if (draw_to_reject_scale > random_mass / sqrt(Q2) ){
-                        veto_this_event = true;
-                        if (veto_counter % print_veto_freq == 0 ){
-                            std::cout << " (Printing 1/" << print_veto_freq << ") Vetoed event for impact parameter/scale settings" << std::endl;
-                        }
-                        veto_counter++;
-                    }
-                }
-                x1Tot = x1Tot + x1;
-                x2Tot = x2Tot + x2;
 
-                //Build incoming particles, instanton, and prepare to decay
-                particle partBufThisInst1 = partBase->getParticle(iq1);
-                if(iq1 != partBufThisInst1.pid) cout << "iq1 = " << iq1 << " != partBuf.pid = " << partBufThisInst1.pid << endl;
-                partBufThisInst1.p4v.SetXYZM(0.0,0.0,x1*SQRTS/2.0,partBufThisInst1.mass);
-                particle partBufThisInst2 = partBase->getParticle(iq2);
-                partBufThisInst2.p4v.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,partBufThisInst2.mass);
-
-                //Generate vector of outgoing fermionic configuration
-                if (! generate_first_mpi ) {
-                    Q2MAX = std::max(Q2, Q2MAX);
-                }
-                float gluonQ2 = Q2*radiationScale*radiationScale;
-                vector<particle> confBufThisInst = confBuild.build(iq1,iq2,gluonQ2,rand.GetSeed(),Nf_this);
-
-                vector<particle> inPartsThisInst;
-
-                inPartsThisInst.push_back(partBufThisInst1);
-                inPartsThisInst.push_back(partBufThisInst2);
-
-                //Build the mother particle from incoming partons
-                particle mother;
-                mother.p4v = inPartsThisInst[0].p4v + inPartsThisInst[1].p4v;
-                mother.mass = mother.p4v.M();
-                vector<double> masses;
-                for(int i = 0; i < confBufThisInst.size(); i++)
-                {
-                    masses.push_back(confBufThisInst[i].mass);
-                }
-                u1.SetXYZM(0.0,0.0,x1*SQRTS/2.0,inPartsThisInst[0].mass);
-                u2.SetXYZM(0.0,0.0,x2*SQRTS/-2.0,inPartsThisInst[1].mass);
-                mom = u1 + u2;
-                momM = mom.M();
-                pz = mom.Pz();
-                rapidity = mom.Rapidity();
-                nd = confBufThisInst.size();
-
-                //"Decay" mother to the generated configuration
-                Rambo ramboGeneral(confBufThisInst.size(),mom,masses,rand.GetSeed());
-                ramboGeneral.Generate();
-
-                //Extract Decay 4-vectors
-                for(int ii = 0; ii < confBufThisInst.size(); ii++)
-                {
-                    //TLorentzVector prod = *gen.GetDecay(ii);
-                    TLorentzVector prod = *ramboGeneral.GetDecay(ii);
-                    confBufThisInst[ii].p4v = prod;
-                    confBufThisInst[ii].m1 = 1 + partIdStartSecondLoop;
-                    confBufThisInst[ii].m2 = 2 + partIdStartSecondLoop;
-                    int kinI = confBufThisInst[ii].pid + 6;
-                    if(fabs(confBufThisInst[ii].pid) < 7) 
-                    {
-                        pt_hv[kinI].Fill(confBufThisInst[ii].p4v.Pt());
-                        eta_hv[kinI].Fill(confBufThisInst[ii].p4v.Eta());
-                        phi_hv[kinI].Fill(confBufThisInst[ii].p4v.Phi());
-                    }
-                    outID_h->Fill(confBufThisInst[ii].pid);
-                }
-                for (int i=0; i<confBufThisInst.size(); i++)
-                        confBuf.push_back(confBufThisInst[i]);
             NI++;
             NI_THIS++;
             }
@@ -585,12 +722,16 @@ int main(int argc, char* argv[])
                 fileParts.push_back(inParts[1]);
                 st = 0;
 
+                TVector3 boost_vector = mom.BoostVector();
                 for(int i = 0; i < confBuf.size(); i++)
                 {
+                    TLorentzVector daughter_com = confBuf[i].p4v; 
+                    daughter_com.Boost( -boost_vector );
                     daughtersPt.push_back(confBuf[i].p4v.Pt());
                     daughtersEta.push_back(confBuf[i].p4v.Eta());
                     daughtersPhi.push_back(confBuf[i].p4v.Phi());
                     daughtersE.push_back(confBuf[i].p4v.E());
+                    daughtersE_com.push_back(daughter_com.E());
                     daughtersID.push_back(confBuf[i].pid);
                     fileParts.push_back(confBuf[i]);
                     st += confBuf[i].p4v.Pt();
@@ -600,7 +741,7 @@ int main(int argc, char* argv[])
         LOOPS++;
         }
 
-        if ((fileParts.size() == 0) || veto_this_event ){
+        if ( (fileParts.size() == 0) && (random_lhe_nparts == 0) || veto_this_event ){
             continue;
         }
 
@@ -628,7 +769,10 @@ int main(int argc, char* argv[])
             double random_scale = pt_vals[random_pos];
             Q2MAX = random_scale*random_scale;
         }
-        lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop);
+        if (use_fixed_scale) {
+            Q2MAX = fixed_scale*fixed_scale;
+        }
+        lheF.writeEvent(fileParts,sqrt(Q2MAX), weight, partIdStartSecondLoop, random_lhe_nparts, random_lhe_info, random_lhe_old_header);
         myT->Fill();
         NF++;
         if((Nevt >= 10) && (NF%(Nevt/10) == 0)) cout << "Produced Event " << NF << "  pdfN : " << pdfN << endl;

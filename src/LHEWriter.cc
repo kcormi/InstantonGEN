@@ -15,17 +15,23 @@ LHEWriter::LHEWriter(string fName, double sqrtS, bool isweight)
     oF << "\t2212 2212 " << sqrtS/2.0 << " " << sqrtS/2.0 << " 292200 292200 292200 292200 "<<weightOption<<" 1" << endl;//beam conditions information
     oF << "\t7.3 1.0 1.0 7000" << endl;//sphaleron process information
     oF << "</init>" << endl;
+
+    otherF.open((fName + ".txt").c_str());
+    otherF << std::scientific;
 }
 
 LHEWriter::~LHEWriter()
 {
 }
 
-int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, int idStartSecondCollision)
+int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, int idStartSecondCollision, int header_nparts, std::string header, std::string comment)
 {
     //cout << "size check: " << decayK.size() << "\t" << decayPIDs.size() << "\t" << decayColz.size() << endl;
     oF << "<event>" << endl;
-    oF << "\t" << outParts.size() << " 7000 "<<weight<<" "<< Q << " 7.3e-03 0.118" << endl;
+    oF << "\t" << outParts.size() + header_nparts << " 7000 "<<weight<<" "<< Q << " 7.3e-03 0.118" << endl;
+    if (header_nparts > 0 ){
+        oF << header << endl;
+    }
     std::vector<double> incomingE;
     std::vector<double> incomingPx;
     std::vector<double> incomingPy;
@@ -34,6 +40,8 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, in
     std::vector<double> outgoingPx;
     std::vector<double> outgoingPy;
     std::vector<double> outgoingPz;
+
+    std::vector<double> mmT_vals;
 
     double iE  = 0;
     double iPx = 0;
@@ -48,6 +56,7 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, in
     int last_incoming = 0;
     for(int i = 0; i < int(outParts.size()); i++)
     {
+        double mmT = 0;
         oF << "\t" << outParts[i].pid;
 
         if((i < 2) || (i == idStartSecondCollision) || (i == (idStartSecondCollision + 1)) ) {
@@ -83,6 +92,8 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, in
             oPx += outParts[i].p4v.Px();
             oPy += outParts[i].p4v.Py();
             oPz += outParts[i].p4v.Pz();
+            mmT = outParts[i].p4v.M() + std::sqrt( std::pow(outParts[i].p4v.E(), 2) - std::pow(outParts[i].p4v.Pz(), 2) );
+            mmT_vals.push_back( mmT );
         }
         oF << outParts[i].m1 << "\t" << outParts[i].m2 << "\t";
 
@@ -103,7 +114,23 @@ int LHEWriter::writeEvent(vector<particle> outParts, double Q, double weight, in
     outgoingPx.push_back(oPx);
     outgoingPy.push_back(oPy);
     outgoingPz.push_back(oPz);
+    if (comment != "" ) {
+        oF << comment << endl;
+    }
     oF << "</event>" << endl;
+
+    double pythia_bscale = 0;
+    sort(mmT_vals.begin(), mmT_vals.end() );
+    for (int i = 0; i < mmT_vals.size(); ++i ) 
+    {   
+        double divisor = i < 2 ? 2 : i + 1;
+        pythia_bscale += mmT_vals[i]/divisor;
+
+    }
+
+
+    otherF << pythia_bscale << std::endl;
+
     //cout << "size check: " << decayK.size() << "\t" << decayPIDs.size() << "\t" << decayColz.size() << endl;
     bool writeEvent = false;
     if (writeEvent) {
@@ -142,5 +169,7 @@ int LHEWriter::close()
 {
     oF << "</LesHouchesEvents>" << endl;
     oF.close();
+
+    otherF.close();
     return 1;
 }
